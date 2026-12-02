@@ -1,17 +1,30 @@
 package com.unscroll.app.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -19,58 +32,196 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.unscroll.app.insights.fmtMin
+import kotlin.math.roundToInt
 
-/** Fitness-style progress ring. */
+/** Fitness-style progress ring with a subtle tactile track. */
 @Composable
-fun Ring(progress: Float, color: Color, size: Dp, stroke: Dp, content: @Composable () -> Unit) {
-    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+fun Ring(
+    progress: Float,
+    color: Color,
+    size: Dp,
+    stroke: Dp,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val tokens = UnscrollTheme.tokens
+    val animatedProgress by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 450),
+        label = "ringProgress",
+    )
+
+    Box(modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(size)) {
             val sw = stroke.toPx()
             val arcSize = Size(this.size.width - sw, this.size.height - sw)
-            val tl = Offset(sw / 2, sw / 2)
-            drawArc(CardHi, 0f, 360f, false, tl, arcSize, style = Stroke(sw))
+            val tl = Offset(sw / 2f, sw / 2f)
+
             drawArc(
-                color, -90f, 360f * progress.coerceIn(0f, 1f), false, tl, arcSize,
-                style = Stroke(sw, cap = StrokeCap.Round)
+                color = tokens.chartTrack,
+                startAngle = 0f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = tl,
+                size = arcSize,
+                style = Stroke(width = sw),
             )
+            // Subtle inner rim for tactile depth on light and dark surfaces.
+            drawArc(
+                color = tokens.insetShadow,
+                startAngle = 0f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = Offset(tl.x + sw * 0.25f, tl.y + sw * 0.25f),
+                size = Size(arcSize.width - sw * 0.5f, arcSize.height - sw * 0.5f),
+                style = Stroke(width = 1.dp.toPx()),
+            )
+            if (animatedProgress > 0f) {
+                drawArc(
+                    color = color,
+                    startAngle = -90f,
+                    sweepAngle = 360f * animatedProgress,
+                    useCenter = false,
+                    topLeft = tl,
+                    size = arcSize,
+                    style = Stroke(width = sw, cap = StrokeCap.Round),
+                )
+            }
         }
         content()
     }
 }
 
-/** 24 bars, one per hour of the day. */
+/** 24 bars, one per hour of the day, with shaded late-night bands. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HourlyChart(hourlyMinutes: List<Float>, modifier: Modifier = Modifier) {
-    val max = (hourlyMinutes.maxOrNull() ?: 0f).coerceAtLeast(10f)
-    Column(modifier) {
-        Canvas(Modifier.fillMaxWidth().height(110.dp)) {
-            val slot = size.width / 24f
-            val barW = slot * 0.62f
-            hourlyMinutes.forEachIndexed { i, m ->
-                val h = size.height * (m / max)
-                val night = i <= 4 || i == 23
-                drawRoundRect(
-                    color = if (night && m > 0f) Coral else Mint,
-                    topLeft = Offset(i * slot + (slot - barW) / 2, size.height - h),
-                    size = Size(barW, h.coerceAtLeast(2f)),
-                    cornerRadius = CornerRadius(4f, 4f),
-                    alpha = if (m > 0f) 1f else 0.25f,
+    val tokens = UnscrollTheme.tokens
+    val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val peakMinutes = (hourlyMinutes.maxOrNull() ?: 0f).roundToInt()
+    val maxScale = (hourlyMinutes.maxOrNull() ?: 0f).coerceAtLeast(10f)
+    val lateNightTotal = hourlyMinutes.filterIndexed { i, _ -> i <= 4 || i == 23 }.sum().roundToInt()
+    val chartSummary = "Hourly usage chart. Peak ${peakMinutes} minutes in an hour. " +
+        "Late-night usage between 11 PM and 5 AM: ${lateNightTotal} minutes."
+
+    Column(
+        modifier.semantics(mergeDescendants = true) { contentDescription = chartSummary },
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "11p–5a shaded",
+                style = MaterialTheme.typography.labelSmall,
+                color = mutedColor,
+            )
+            if (peakMinutes > 0) {
+                Text(
+                    "Peak ${fmtMin(peakMinutes)}/hr",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = mutedColor,
                 )
             }
         }
+        Spacer(Modifier.height(6.dp))
+        Canvas(
+            Modifier
+                .fillMaxWidth()
+                .height(116.dp),
+        ) {
+            val slot = size.width / 24f
+            val barW = (slot * 0.58f).coerceAtLeast(3f)
+            val corner = (barW / 2f).coerceAtMost(5.dp.toPx())
+
+            // Late-night zones: 12a-5a (0..4) and 11p-12a (23)
+            drawRoundRect(
+                color = tokens.lateNightTint,
+                topLeft = Offset.Zero,
+                size = Size(slot * 5f, size.height),
+                cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
+            )
+            drawRoundRect(
+                color = tokens.lateNightTint,
+                topLeft = Offset(slot * 23f, 0f),
+                size = Size(slot, size.height),
+                cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
+            )
+
+            // Horizontal midpoint guide + baseline
+            val dash = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx()))
+            drawLine(
+                color = tokens.chartGuide,
+                start = Offset(0f, size.height * 0.5f),
+                end = Offset(size.width, size.height * 0.5f),
+                strokeWidth = 1.dp.toPx(),
+                pathEffect = dash,
+            )
+            drawLine(
+                color = tokens.chartGuide,
+                start = Offset(0f, size.height - 1.dp.toPx()),
+                end = Offset(size.width, size.height - 1.dp.toPx()),
+                strokeWidth = 1.dp.toPx(),
+            )
+
+            hourlyMinutes.forEachIndexed { i, m ->
+                val x = i * slot + (slot - barW) / 2f
+                val isNight = i <= 4 || i == 23
+                if (m <= 0f) {
+                    val minH = 2.5.dp.toPx()
+                    drawRoundRect(
+                        color = tokens.chartTrack,
+                        topLeft = Offset(x, size.height - minH),
+                        size = Size(barW, minH),
+                        cornerRadius = CornerRadius(corner, corner),
+                    )
+                } else {
+                    val h = (size.height * (m / maxScale)).coerceAtLeast(4.dp.toPx())
+                    val barColor = if (isNight) tokens.dangerBar else tokens.positiveBar
+                    drawRoundRect(
+                        color = barColor,
+                        topLeft = Offset(x, size.height - h),
+                        size = Size(barW, h),
+                        cornerRadius = CornerRadius(corner, corner),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             listOf("12a", "6a", "12p", "6p", "12a").forEach {
-                Text(it, color = Muted, fontSize = 11.sp)
+                Text(
+                    it,
+                    color = mutedColor,
+                    style = MaterialTheme.typography.labelSmall,
+                )
             }
+        }
+        Spacer(Modifier.height(10.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            LegendItem(color = tokens.positiveBar, label = "Daytime")
+            LegendItem(
+                color = tokens.dangerBar,
+                label = "Late night (11p–5a)",
+                tintedBand = tokens.lateNightTint,
+            )
         }
     }
 }
 
 /** Daily bars of total vs distracting minutes with a dashed goal line. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TrendChart(
     labels: List<String>,
@@ -79,35 +230,175 @@ fun TrendChart(
     goal: Int,
     modifier: Modifier = Modifier,
 ) {
-    val max = maxOf(total.maxOrNull() ?: 0, goal, 60).toFloat() * 1.1f
+    val tokens = UnscrollTheme.tokens
+    val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val max = maxOf(total.maxOrNull() ?: 0, goal, 60).toFloat() * 1.12f
+
     Column(modifier) {
-        Canvas(Modifier.fillMaxWidth().height(130.dp)) {
-            val n = total.size.coerceAtLeast(1)
-            val slot = size.width / n
-            val barW = slot * 0.55f
-            total.forEachIndexed { i, t ->
-                val x = i * slot + (slot - barW) / 2
-                val ht = size.height * t / max
-                val hd = size.height * distracting[i] / max
-                drawRoundRect(CardHi, Offset(x, size.height - ht), Size(barW, ht), CornerRadius(5f, 5f))
-                drawRoundRect(
-                    if (distracting[i] > goal) Coral else Mint,
-                    Offset(x, size.height - hd), Size(barW, hd), CornerRadius(5f, 5f)
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "Goal line: ${fmtMin(goal)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = tokens.warning,
+                fontWeight = FontWeight.SemiBold,
+            )
+            val peakTotal = total.maxOrNull() ?: 0
+            if (peakTotal > 0) {
+                Text(
+                    "Max ${fmtMin(peakTotal)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = mutedColor,
                 )
             }
-            val gy = size.height - size.height * goal / max
+        }
+        Spacer(Modifier.height(6.dp))
+        Canvas(
+            Modifier
+                .fillMaxWidth()
+                .height(136.dp),
+        ) {
+            val n = total.size.coerceAtLeast(1)
+            val slot = size.width / n
+            val barW = (slot * 0.56f).coerceIn(4.dp.toPx(), 20.dp.toPx())
+            val corner = (barW / 2.5f).coerceAtMost(5.dp.toPx())
+
             drawLine(
-                Amber, Offset(0f, gy), Offset(size.width, gy), strokeWidth = 3f,
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f))
+                color = tokens.chartGuide,
+                start = Offset(0f, size.height - 1.dp.toPx()),
+                end = Offset(size.width, size.height - 1.dp.toPx()),
+                strokeWidth = 1.dp.toPx(),
+            )
+
+            total.forEachIndexed { i, t ->
+                val x = i * slot + (slot - barW) / 2f
+                val d = distracting.getOrElse(i) { 0 }
+                val ht = size.height * (t / max)
+                val hd = size.height * (d / max)
+                if (t > 0) {
+                    drawRoundRect(
+                        color = tokens.chartNeutralBar,
+                        topLeft = Offset(x, size.height - ht),
+                        size = Size(barW, ht.coerceAtLeast(3.dp.toPx())),
+                        cornerRadius = CornerRadius(corner, corner),
+                    )
+                }
+                if (d > 0) {
+                    val overGoal = d > goal
+                    val barColor = if (overGoal) tokens.dangerBar else tokens.positiveBar
+                    val drawH = hd.coerceAtLeast(3.dp.toPx())
+                    drawRoundRect(
+                        color = barColor,
+                        topLeft = Offset(x, size.height - drawH),
+                        size = Size(barW, drawH),
+                        cornerRadius = CornerRadius(corner, corner),
+                    )
+                    if (overGoal) {
+                        // Crisp outline cap helps distinguish over-goal bars beyond hue alone.
+                        drawRoundRect(
+                            color = tokens.danger,
+                            topLeft = Offset(x, size.height - drawH),
+                            size = Size(barW, drawH),
+                            cornerRadius = CornerRadius(corner, corner),
+                            style = Stroke(width = 1.dp.toPx()),
+                        )
+                    }
+                }
+            }
+
+            val gy = size.height - size.height * (goal / max)
+            drawLine(
+                color = tokens.warningLine,
+                start = Offset(0f, gy),
+                end = Offset(size.width, gy),
+                strokeWidth = 2.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 6.dp.toPx())),
             )
         }
+        Spacer(Modifier.height(6.dp))
         Row(Modifier.fillMaxWidth()) {
             labels.forEach {
                 Text(
-                    it, color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Medium,
-                    modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    it,
+                    color = mutedColor,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.weight(1f),
+                    textAlign = TextAlign.Center,
                 )
             }
         }
+        Spacer(Modifier.height(10.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            LegendItem(color = tokens.chartNeutralBar, label = "Total")
+            LegendItem(color = tokens.positiveBar, label = "Within goal")
+            LegendItem(color = tokens.dangerBar, label = "Over goal", outlineColor = tokens.danger)
+            DashedLegendItem(color = tokens.warningLine, label = "Goal")
+        }
+    }
+}
+
+@Composable
+private fun LegendItem(
+    color: Color,
+    label: String,
+    tintedBand: Color? = null,
+    outlineColor: Color? = null,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(11.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(tintedBand ?: color)
+                .then(
+                    if (outlineColor != null) Modifier.border(1.dp, outlineColor, RoundedCornerShape(3.dp))
+                    else Modifier
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (tintedBand != null) {
+                Box(
+                    Modifier
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(color),
+                )
+            }
+        }
+        Spacer(Modifier.width(5.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun DashedLegendItem(color: Color, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Canvas(Modifier.size(width = 14.dp, height = 8.dp)) {
+            drawLine(
+                color = color,
+                start = Offset(0f, size.height / 2f),
+                end = Offset(size.width, size.height / 2f),
+                strokeWidth = 2.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 2.5.dp.toPx())),
+            )
+        }
+        Spacer(Modifier.width(5.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }

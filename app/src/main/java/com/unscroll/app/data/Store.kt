@@ -66,6 +66,17 @@ class HistoryStore(context: Context) {
     }
 }
 
+enum class ThemeMode(val key: String, val label: String) {
+    SYSTEM("system", "System"),
+    LIGHT("light", "Light"),
+    DARK("dark", "Dark");
+
+    companion object {
+        fun fromKey(key: String?): ThemeMode =
+            entries.firstOrNull { it.key == key } ?: SYSTEM
+    }
+}
+
 class AppSettings(context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
@@ -81,4 +92,8 @@ class AppSettings(context: Context) {
     var lastNotifiedDay: Long
         get() = prefs.getLong("lastNotified", 0L)
         set(v) = prefs.edit().putLong("lastNotified", v).apply()
+
+    var themeMode: ThemeMode
+        get() = ThemeMode.fromKey(prefs.getString("themeMode", null))
+        set(v) = prefs.edit().putString("themeMode", v.key).apply()
 }
