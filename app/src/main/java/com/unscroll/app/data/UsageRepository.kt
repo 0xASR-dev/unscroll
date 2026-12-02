@@ -100,7 +100,8 @@ class UsageRepository(private val context: Context) {
 
     private val ignored: Set<String> by lazy {
         val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-        val launchers = pm.queryIntentActivities(home, 0).map { it.activityInfo.packageName }
+        val launchers = pm.queryIntentActivities(home, PackageManager.MATCH_DEFAULT_ONLY)
+            .map { it.activityInfo.packageName }
         (launchers + context.packageName + "com.android.systemui").toSet()
     }
 
@@ -117,41 +118,50 @@ class UsageRepository(private val context: Context) {
         var firstAppPkg: String? = null
         var firstAppTime: Long? = null
 
-        var curPkg: String? = null
-        var curStart = 0L
+        // Track active activity classes per package so rapid intra-app transitions or
+        // delayed ACTIVITY_STOPPED events from a previous screen do not close the app early.
+        val activeClasses = HashMap<String, HashSet<String>>()
+        val pkgStart = HashMap<String, Long>()
         var lastPkg: String? = null
         var lastEnd = 0L
 
-        fun close(at: Long) {
-            val p = curPkg ?: return
-            val s = maxOf(curStart, dayStart)
+        fun closePkg(pkg: String, at: Long) {
+            val startTs = pkgStart.remove(pkg) ?: return
+            activeClasses.remove(pkg)
+            val s = maxOf(startTs, dayStart)
             val e = minOf(at, end)
-            if (e > s && p !in ignored) {
-                perApp[p] = (perApp[p] ?: 0L) + (e - s)
+            if (e > s && pkg !in ignored && appInfo(pkg) != null) {
+                perApp[pkg] = (perApp[pkg] ?: 0L) + (e - s)
                 addHourly(hourly, dayStart, s, e)
             }
-            lastPkg = p
-            lastEnd = at
-            curPkg = null
+            if (pkg !in ignored) {
+                lastPkg = pkg
+                lastEnd = at
+            }
+        }
+
+        fun closeAll(at: Long) {
+            if (pkgStart.isEmpty()) return
+            for (pkg in pkgStart.keys.toList()) closePkg(pkg, at)
         }
 
         if (end > dayStart) {
-            // Start 3h early so an app already open at midnight is counted from 00:00.
-            val events = usm.queryEvents(dayStart - 3 * HOUR_MS, end)
+            // Start 12h early so an app already open across midnight is counted from 00:00.
+            val events = usm.queryEvents(dayStart - 12 * HOUR_MS, end)
             val ev = UsageEvents.Event()
             while (events.hasNextEvent()) {
                 events.getNextEvent(ev)
                 val ts = ev.timeStamp
                 val pkg = ev.packageName ?: continue
+                val cls = ev.className ?: ""
                 when (ev.eventType) {
                     UsageEvents.Event.ACTIVITY_RESUMED -> {
-                        if (pkg != curPkg) {
-                            close(ts)
-                            // Moving between screens of the same app is not a new "open".
+                        if (cls == DREAM_ACTIVITY) continue
+                        val set = activeClasses.getOrPut(pkg) { HashSet() }
+                        if (set.isEmpty()) {
                             val continuation = pkg == lastPkg && ts - lastEnd < 5_000
-                            curPkg = pkg
-                            curStart = ts
-                            if (!continuation && ts >= dayStart && pkg !in ignored) {
+                            pkgStart[pkg] = ts
+                            if (!continuation && ts >= dayStart && pkg !in ignored && appInfo(pkg) != null) {
                                 opens[pkg] = (opens[pkg] ?: 0) + 1
                                 if (firstAppPkg == null) {
                                     firstAppPkg = pkg
@@ -159,17 +169,21 @@ class UsageRepository(private val context: Context) {
                                 }
                             }
                         }
+                        set.add(cls)
                     }
-                    UsageEvents.Event.ACTIVITY_PAUSED,
-                    UsageEvents.Event.ACTIVITY_STOPPED -> if (pkg == curPkg) close(ts)
-                    UsageEvents.Event.SCREEN_NON_INTERACTIVE -> close(ts)
+                    UsageEvents.Event.ACTIVITY_PAUSED -> {
+                        val set = activeClasses[pkg] ?: continue
+                        if (set.remove(cls) && set.isEmpty()) closePkg(pkg, ts)
+                    }
+                    UsageEvents.Event.SCREEN_NON_INTERACTIVE,
+                    UsageEvents.Event.DEVICE_SHUTDOWN -> closeAll(ts)
                     UsageEvents.Event.KEYGUARD_HIDDEN -> if (ts >= dayStart) {
                         unlocks++
                         if (firstUnlock == null) firstUnlock = ts
                     }
                 }
             }
-            close(end)
+            closeAll(end)
         }
 
         val apps = perApp.mapNotNull { (pkg, ms) ->
@@ -221,9 +235,12 @@ class UsageRepository(private val context: Context) {
     }
 
     companion object {
+        private const val DREAM_ACTIVITY = "android.service.dreams.DreamActivity"
+
         /** Apps whose Play Store category is missing or too broad. */
         val KNOWN_APPS: Map<String, Category> = mapOf(
             "com.instagram.android" to Category.SOCIAL,
+            "com.instafel.android" to Category.SOCIAL,
             "com.instagram.barcelona" to Category.SOCIAL, // Threads
             "com.facebook.katana" to Category.SOCIAL,
             "com.facebook.lite" to Category.SOCIAL,
@@ -238,6 +255,7 @@ class UsageRepository(private val context: Context) {
             "com.zhiliaoapp.musically" to Category.SOCIAL,
             "com.google.android.youtube" to Category.VIDEO,
             "app.revanced.android.youtube" to Category.VIDEO,
+            "app.morphe.android.youtube" to Category.VIDEO,
             "com.netflix.mediaclient" to Category.VIDEO,
             "in.startv.hotstar" to Category.VIDEO,
             "com.jio.media.ondemand" to Category.VIDEO,
@@ -253,10 +271,12 @@ class UsageRepository(private val context: Context) {
             "com.google.android.gm" to Category.COMMUNICATION,
             "com.spotify.music" to Category.AUDIO,
             "com.google.android.apps.youtube.music" to Category.AUDIO,
+            "app.morphe.android.apps.youtube.music" to Category.AUDIO,
             "com.jio.media.jiobeats" to Category.AUDIO,
             "com.anthropic.claude" to Category.PRODUCTIVITY,
             "com.google.android.apps.docs" to Category.PRODUCTIVITY,
             "com.notion.id" to Category.PRODUCTIVITY,
+            "notion.id" to Category.PRODUCTIVITY,
             "com.google.android.calendar" to Category.PRODUCTIVITY,
         )
     }

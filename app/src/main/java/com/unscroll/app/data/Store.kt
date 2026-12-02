@@ -22,6 +22,8 @@ data class DaySummary(
  *  - Compact summary index in SharedPreferences (fast RAM lookup for calendar dots & 14-day trends)
  *  - Full per-day JSON snapshots in filesDir/history/yyyy-MM-dd.json (write-once per completed day)
  */
+private const val SCHEMA_VERSION = 2
+
 class HistoryStore(context: Context) {
     private val prefs = context.getSharedPreferences("history", Context.MODE_PRIVATE)
     private val historyDir = File(context.filesDir, "history")
@@ -91,8 +93,16 @@ class HistoryStore(context: Context) {
     fun refreshRecent(repo: UsageRepository, days: Int = 10) {
         for (i in 1..days) {
             val start = startOfDay(-i)
-            val cached = getDayStats(start)
-            if (cached != null && cached.totalMinutes > 0) continue
+            val file = jsonFile(start)
+            val isFresh = if (file.isFile) {
+                try {
+                    val root = JSONObject(file.readText())
+                    root.optInt("v", 1) >= SCHEMA_VERSION && get(start)?.let { it.totalMinutes > 0 } == true
+                } catch (_: Exception) {
+                    false
+                }
+            } else false
+            if (isFresh) continue
 
             val s = repo.dayStats(start)
             if (s.totalMinutes > 0) {
@@ -124,7 +134,7 @@ class HistoryStore(context: Context) {
 
     private fun encodeDayStats(s: DayStats): String {
         val root = JSONObject().apply {
-            put("v", 1)
+            put("v", SCHEMA_VERSION)
             put("dayStart", s.dayStart)
             put("unlocks", s.unlocks)
             s.firstUnlock?.let { put("firstUnlock", it) }
