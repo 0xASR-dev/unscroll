@@ -1,0 +1,16 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Ring (like a fitness ring) with a gap -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FF7CF29C"
+        android:strokeWidth="7"
+        android:strokeLineCap="round"
+        android:pathData="M54,32 A22,22 0 1,1 32.1,52" />
+    <path
+        android:fillColor="#FF7CF29C"
+        android:pathData="M50,42h8v12h7l-11,13l-11,-13h7z" />
+</vector>
