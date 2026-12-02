@@ -37,6 +37,15 @@ class HistoryStore(context: Context) {
         return DaySummary(dayStart, p[0], p[1], p[2], p[3])
     }
 
+    /** Returns recorded summaries keyed by dayStart for every day in [dayStarts]. */
+    fun getForDays(dayStarts: List<Long>): Map<Long, DaySummary> {
+        val out = HashMap<Long, DaySummary>()
+        for (d in dayStarts) {
+            get(d)?.let { out[d] = it }
+        }
+        return out
+    }
+
     /** Recomputes the last [days] completed days from the event log and saves them. */
     fun refreshRecent(repo: UsageRepository, days: Int = 7) {
         for (i in 1..days) {

@@ -5,7 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
-import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -30,15 +30,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,23 +46,23 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -80,14 +79,13 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
-import androidx.work.ExistingWorkPolicy
 import com.unscroll.app.data.AppSettings
 import com.unscroll.app.data.AppUsage
 import com.unscroll.app.data.Category
@@ -97,35 +95,82 @@ import com.unscroll.app.data.HistoryStore
 import com.unscroll.app.data.ThemeMode
 import com.unscroll.app.data.UsageRepository
 import com.unscroll.app.data.hasUsageAccess
+import com.unscroll.app.data.nextDayStart
 import com.unscroll.app.data.startOfDay
 import com.unscroll.app.insights.InsightEngine
 import com.unscroll.app.insights.Report
+import com.unscroll.app.insights.ScorePart
 import com.unscroll.app.insights.fmtMin
-import com.unscroll.app.work.Notifier
-import com.unscroll.app.work.ReminderScheduler
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-private class ScreenData(
+enum class AppTab(val label: String) {
+    OVERVIEW("Overview"),
+    INSIGHTS("Insights"),
+    APPS("Apps"),
+    SETTINGS("Settings"),
+}
+
+class ScreenData(
     val stats: DayStats,
-    val report: Report,
+    val report: Report?,
+    val effectiveSummary: DaySummary?,
+    val score: Int?,
+    val scoreParts: List<ScorePart>?,
     val trend: List<DaySummary>,
 )
 
-private fun load(ctx: Context, dayOffset: Int, goal: Int): ScreenData {
+private fun shiftDay(dayStart: Long, deltaDays: Int): Long {
+    val c = Calendar.getInstance()
+    c.timeInMillis = dayStart
+    c.add(Calendar.DAY_OF_YEAR, deltaDays)
+    return c.timeInMillis
+}
+
+private fun load(ctx: Context, dayStart: Long, goal: Int): ScreenData {
     val repo = UsageRepository(ctx)
     val history = HistoryStore(ctx)
     history.refreshRecent(repo)
-    val dayStart = startOfDay(-dayOffset)
     val stats = repo.dayStats(dayStart)
-    val report = InsightEngine.build(stats, history.previousDays(dayStart, 7), goal)
+    val saved = history.get(dayStart)
+    val hasLive = stats.totalMinutes > 0
+    val effectiveSummary = when {
+        hasLive -> stats.toSummary()
+        saved != null && saved.totalMinutes > 0 -> saved
+        else -> null
+    }
+    val previous = history.previousDays(dayStart, 7)
+    val report = if (hasLive) InsightEngine.build(stats, previous, goal) else null
+    val scoreParts = when {
+        report != null -> report.parts
+        effectiveSummary != null -> InsightEngine.scoreParts(
+            effectiveSummary.totalMinutes,
+            effectiveSummary.distractingMinutes,
+            effectiveSummary.unlocks,
+            effectiveSummary.lateNightMinutes,
+            goal,
+        )
+        else -> null
+    }
+    val score = when {
+        report != null -> report.score
+        scoreParts != null -> (100 - scoreParts.sumOf { it.penalty }).coerceIn(0, 100)
+        else -> null
+    }
     // Last 14 days ending on the selected day.
-    val trend = history.previousDays(dayStart, 13) + stats.toSummary()
-    return ScreenData(stats, report, trend)
+    val trend = history.previousDays(dayStart, 13) + (effectiveSummary ?: stats.toSummary())
+    return ScreenData(
+        stats = stats,
+        report = report,
+        effectiveSummary = effectiveSummary,
+        score = score,
+        scoreParts = scoreParts,
+        trend = trend,
+    )
 }
 
 @Composable
@@ -146,7 +191,7 @@ fun AppRoot(
         if (!hasAccess) {
             PermissionScreen()
         } else {
-            Dashboard(
+            DashboardShell(
                 resumeTick = resumeTick,
                 startDayOffset = startDayOffset,
                 themeMode = themeMode,
@@ -240,7 +285,7 @@ private fun PermissionScreen() {
 }
 
 @Composable
-private fun Dashboard(
+private fun DashboardShell(
     resumeTick: Int,
     startDayOffset: Int,
     themeMode: ThemeMode,
@@ -248,7 +293,12 @@ private fun Dashboard(
 ) {
     val ctx = LocalContext.current
     val settings = remember { AppSettings(ctx) }
-    var dayOffset by remember { mutableIntStateOf(startDayOffset) }
+    val historyStore = remember { HistoryStore(ctx) }
+    var todayStart by remember { mutableLongStateOf(startOfDay(0)) }
+    var selectedDayStart by rememberSaveable { mutableLongStateOf(startOfDay(-startDayOffset)) }
+    var activeTab by rememberSaveable { mutableStateOf(AppTab.OVERVIEW) }
+    var selectedAppPkg by rememberSaveable { mutableStateOf<String?>(null) }
+    var showCalendar by rememberSaveable { mutableStateOf(false) }
     var goal by remember { mutableIntStateOf(settings.goalMinutes) }
     var data by remember { mutableStateOf<ScreenData?>(null) }
 
@@ -256,8 +306,20 @@ private fun Dashboard(
     LaunchedEffect(Unit) {
         if (Build.VERSION.SDK_INT >= 33) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
-    LaunchedEffect(dayOffset, resumeTick, goal) {
-        data = withContext(Dispatchers.Default) { load(ctx, dayOffset, goal) }
+    LaunchedEffect(resumeTick) {
+        todayStart = startOfDay(0)
+        if (selectedDayStart > todayStart) selectedDayStart = todayStart
+    }
+    LaunchedEffect(selectedDayStart, resumeTick, goal) {
+        data = withContext(Dispatchers.Default) { load(ctx, selectedDayStart, goal) }
+    }
+
+    BackHandler(enabled = selectedAppPkg != null || activeTab != AppTab.OVERVIEW) {
+        if (selectedAppPkg != null) {
+            selectedAppPkg = null
+        } else {
+            activeTab = AppTab.OVERVIEW
+        }
     }
 
     val d = data
@@ -269,117 +331,347 @@ private fun Dashboard(
     }
 
     val safeTop = WindowInsets.safeDrawing.only(WindowInsetsSides.Top).asPaddingValues().calculateTopPadding()
-    val safeBottom = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom).asPaddingValues().calculateBottomPadding()
     val safeHorizontal = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal).asPaddingValues()
     val layoutDir = LocalLayoutDirection.current
 
-    Box(Modifier.fillMaxSize()) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = 16.dp + safeHorizontal.calculateLeftPadding(layoutDir),
-                end = 16.dp + safeHorizontal.calculateRightPadding(layoutDir),
-                top = safeTop + 12.dp,
-                bottom = safeBottom + 20.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            item {
-                Header(
-                    stats = d.stats,
-                    dayOffset = dayOffset,
-                    onPrev = { if (dayOffset < 6) dayOffset++ },
-                    onNext = { if (dayOffset > 0) dayOffset-- },
+    val onPrevDay = {
+        selectedDayStart = shiftDay(selectedDayStart, -1)
+    }
+    val onNextDay = {
+        val next = nextDayStart(selectedDayStart)
+        if (next <= todayStart) selectedDayStart = next
+    }
+    val onJumpToday = {
+        selectedDayStart = todayStart
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        bottomBar = {
+            if (selectedAppPkg == null) {
+                UnscrollBottomBar(
+                    activeTab = activeTab,
+                    onSelectTab = { activeTab = it },
                 )
             }
-            item { HeroCard(d, goal) }
-            if (d.stats.totalMinutes == 0) {
-                item {
-                    Section("No usage yet") {
-                        Text(
-                            "Nothing recorded for this day yet. Use your phone a bit and check back.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
+        },
+    ) { innerPadding ->
+        val screenPadding = PaddingValues(
+            start = 16.dp + safeHorizontal.calculateLeftPadding(layoutDir),
+            end = 16.dp + safeHorizontal.calculateRightPadding(layoutDir),
+            top = safeTop + 12.dp,
+            bottom = innerPadding.calculateBottomPadding() + 18.dp,
+        )
+
+        Box(Modifier.fillMaxSize()) {
+            val detailPkg = selectedAppPkg
+            if (detailPkg != null) {
+                val initialApp = d.stats.apps.find { it.packageName == detailPkg }
+                val dayTotal = d.effectiveSummary?.totalMinutes ?: d.stats.totalMinutes
+                AppDetailScreen(
+                    packageName = detailPkg,
+                    initialApp = initialApp,
+                    selectedDayStart = selectedDayStart,
+                    dayTotalMinutes = dayTotal,
+                    contentPadding = screenPadding,
+                    onBack = { selectedAppPkg = null },
+                    onOpenCalendar = { showCalendar = true },
+                )
             } else {
-                item { CategoryCard(d.stats) }
-                item {
-                    Section("Your day, hour by hour") {
-                        HourlyChart(d.stats.hourly.map { it / 60_000f })
-                    }
+                when (activeTab) {
+                    AppTab.OVERVIEW -> OverviewScreen(
+                        data = d,
+                        goal = goal,
+                        selectedDayStart = selectedDayStart,
+                        todayStart = todayStart,
+                        contentPadding = screenPadding,
+                        onPrevDay = onPrevDay,
+                        onNextDay = onNextDay,
+                        onOpenCalendar = { showCalendar = true },
+                        onJumpToday = onJumpToday,
+                        onOpenInsights = { activeTab = AppTab.INSIGHTS },
+                        onOpenApps = { activeTab = AppTab.APPS },
+                        onSelectApp = { selectedAppPkg = it.packageName },
+                    )
+                    AppTab.INSIGHTS -> InsightsScreen(
+                        data = d,
+                        goal = goal,
+                        selectedDayStart = selectedDayStart,
+                        todayStart = todayStart,
+                        contentPadding = screenPadding,
+                        onPrevDay = onPrevDay,
+                        onNextDay = onNextDay,
+                        onOpenCalendar = { showCalendar = true },
+                        onJumpToday = onJumpToday,
+                    )
+                    AppTab.APPS -> AppsScreen(
+                        data = d,
+                        selectedDayStart = selectedDayStart,
+                        todayStart = todayStart,
+                        contentPadding = screenPadding,
+                        onPrevDay = onPrevDay,
+                        onNextDay = onNextDay,
+                        onOpenCalendar = { showCalendar = true },
+                        onJumpToday = onJumpToday,
+                        onSelectApp = { selectedAppPkg = it.packageName },
+                    )
+                    AppTab.SETTINGS -> SettingsScreen(
+                        goal = goal,
+                        onGoal = { goal = it; settings.goalMinutes = it },
+                        themeMode = themeMode,
+                        onThemeModeChange = onThemeModeChange,
+                        contentPadding = screenPadding,
+                    )
                 }
-                item {
-                    GroupHeading("What it means")
-                }
-                items(d.report.insights) { InsightCard(it.emoji, it.title, it.body) }
-                item {
-                    GroupHeading("Do this today")
-                }
-                items(d.report.tips) { TipCard(it.title, it.action, it.benefit) }
-                item { TopApps(d.stats.apps.take(12)) }
             }
-            item { TrendCard(d.trend, goal) }
-            item { ScoreBreakdown(d.report) }
-            item {
-                SettingsCard(
-                    goal = goal,
-                    onGoal = { goal = it; settings.goalMinutes = it },
-                    themeMode = themeMode,
-                    onThemeModeChange = onThemeModeChange,
+
+            // Opaque status-bar backdrop + soft fade keeps clock/icons crisp while scrolling.
+            val bg = MaterialTheme.colorScheme.background
+            Column(Modifier.fillMaxWidth()) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(safeTop)
+                        .background(bg),
                 )
-            }
-            item {
-                Text(
-                    "Data comes from Android's usage log and never leaves this phone.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp),
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(12.dp)
+                        .background(Brush.verticalGradient(listOf(bg, Color.Transparent))),
                 )
             }
         }
+    }
 
-        // Keep status bar clock/icons legible while content scrolls edge-to-edge underneath.
-        val bg = MaterialTheme.colorScheme.background
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(safeTop + 10.dp)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(bg.copy(alpha = 0.96f), bg.copy(alpha = 0.78f), Color.Transparent),
-                    ),
-                ),
+    if (showCalendar) {
+        MonthCalendarDialog(
+            selectedDayStart = selectedDayStart,
+            todayStart = todayStart,
+            goalMinutes = goal,
+            historyStore = historyStore,
+            onSelectDay = { day ->
+                selectedDayStart = day
+                showCalendar = false
+            },
+            onDismiss = { showCalendar = false },
         )
     }
 }
 
 @Composable
-private fun GroupHeading(title: String) {
-    Text(
-        title,
-        style = MaterialTheme.typography.titleLarge,
-        color = MaterialTheme.colorScheme.onBackground,
+private fun OverviewScreen(
+    data: ScreenData,
+    goal: Int,
+    selectedDayStart: Long,
+    todayStart: Long,
+    contentPadding: PaddingValues,
+    onPrevDay: () -> Unit,
+    onNextDay: () -> Unit,
+    onOpenCalendar: () -> Unit,
+    onJumpToday: () -> Unit,
+    onOpenInsights: () -> Unit,
+    onOpenApps: () -> Unit,
+    onSelectApp: (AppUsage) -> Unit,
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = contentPadding,
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item {
+            DateHeader(
+                title = "Unscroll",
+                selectedDayStart = selectedDayStart,
+                todayStart = todayStart,
+                isBrandTitle = true,
+                onPrev = onPrevDay,
+                onNext = onNextDay,
+                onOpenCalendar = onOpenCalendar,
+            )
+        }
+
+        val summary = data.effectiveSummary
+        val score = data.score
+        if (summary != null && score != null) {
+            item { HeroCard(summary = summary, score = score, goal = goal) }
+        }
+
+        if (data.stats.totalMinutes > 0) {
+            item { CategoryCard(data.stats) }
+            item {
+                Section("Your day, hour by hour") {
+                    HourlyChart(data.stats.hourly.map { it / 60_000f })
+                }
+            }
+            data.report?.let { report ->
+                item {
+                    HighlightsPreviewCard(
+                        report = report,
+                        onOpenInsights = onOpenInsights,
+                    )
+                }
+            }
+            if (data.stats.apps.isNotEmpty()) {
+                item {
+                    TopAppsPreviewCard(
+                        apps = data.stats.apps,
+                        onSelectApp = onSelectApp,
+                        onOpenApps = onOpenApps,
+                    )
+                }
+            }
+        } else if (summary != null && summary.totalMinutes > 0) {
+            item {
+                SavedSummaryBanner(
+                    summary = summary,
+                    goal = goal,
+                    onJumpToday = onJumpToday,
+                )
+            }
+            item { TrendCard(data.trend, goal) }
+        } else {
+            item {
+                EmptyDayCard(
+                    onJumpToday = onJumpToday,
+                    onOpenCalendar = onOpenCalendar,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun UnscrollBottomBar(
+    activeTab: AppTab,
+    onSelectTab: (AppTab) -> Unit,
+) {
+    val navPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    Column(
         modifier = Modifier
-            .padding(top = 6.dp, start = 4.dp)
-            .semantics { heading() },
-    )
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface),
+    ) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = navPadding + 6.dp)
+                .selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            AppTab.entries.forEach { tab ->
+                val isSelected = tab == activeTab
+                val itemColor = if (isSelected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 56.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .then(
+                            if (isSelected) {
+                                Modifier
+                                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f))
+                                    .border(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.30f),
+                                        RoundedCornerShape(16.dp),
+                                    )
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .clickable(
+                            role = Role.Tab,
+                            onClick = { onSelectTab(tab) },
+                        )
+                        .semantics { selected = isSelected }
+                        .padding(vertical = 6.dp, horizontal = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    NavTabIcon(tab = tab, tint = itemColor)
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        tab.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = itemColor,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NavTabIcon(tab: AppTab, tint: Color) {
+    Canvas(Modifier.size(20.dp)) {
+        val stroke = 1.8.dp.toPx()
+        when (tab) {
+            AppTab.OVERVIEW -> {
+                val r = CornerRadius(3.dp.toPx(), 3.dp.toPx())
+                val cell = size.width * 0.36f
+                val gap = size.width - cell * 2f
+                drawRoundRect(tint, Offset.Zero, Size(cell, cell), r, style = Stroke(stroke))
+                drawRoundRect(tint, Offset(cell + gap, 0f), Size(cell, cell), r, style = Stroke(stroke))
+                drawRoundRect(tint, Offset(0f, cell + gap), Size(cell, cell), r, style = Stroke(stroke))
+                drawRoundRect(tint, Offset(cell + gap, cell + gap), Size(cell, cell), r, style = Stroke(stroke))
+            }
+            AppTab.INSIGHTS -> {
+                val p = Path().apply {
+                    moveTo(size.width * 0.08f, size.height * 0.72f)
+                    lineTo(size.width * 0.36f, size.height * 0.44f)
+                    lineTo(size.width * 0.60f, size.height * 0.60f)
+                    lineTo(size.width * 0.92f, size.height * 0.24f)
+                }
+                drawPath(p, tint, style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawCircle(tint, radius = 2.dp.toPx(), center = Offset(size.width * 0.92f, size.height * 0.24f))
+            }
+            AppTab.APPS -> {
+                val h = size.height * 0.16f
+                val r = CornerRadius(h / 2f, h / 2f)
+                drawRoundRect(tint, Offset(0f, size.height * 0.14f), Size(size.width * 0.92f, h), r)
+                drawRoundRect(tint, Offset(0f, size.height * 0.44f), Size(size.width * 0.68f, h), r)
+                drawRoundRect(tint, Offset(0f, size.height * 0.74f), Size(size.width * 0.46f, h), r)
+            }
+            AppTab.SETTINGS -> {
+                val y1 = size.height * 0.30f
+                val y2 = size.height * 0.70f
+                drawLine(tint, Offset(0f, y1), Offset(size.width, y1), stroke, cap = StrokeCap.Round)
+                drawCircle(tint, 3.dp.toPx(), Offset(size.width * 0.34f, y1))
+                drawLine(tint, Offset(0f, y2), Offset(size.width, y2), stroke, cap = StrokeCap.Round)
+                drawCircle(tint, 3.dp.toPx(), Offset(size.width * 0.68f, y2))
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Header(
-    stats: DayStats,
-    dayOffset: Int,
+fun DateHeader(
+    title: String,
+    selectedDayStart: Long,
+    todayStart: Long,
+    isBrandTitle: Boolean,
     onPrev: () -> Unit,
     onNext: () -> Unit,
+    onOpenCalendar: () -> Unit,
 ) {
     val tokens = UnscrollTheme.tokens
-    val label = when (dayOffset) {
-        0 -> "Today"
-        1 -> "Yesterday"
-        else -> SimpleDateFormat("EEE, d MMM", Locale.getDefault()).format(Date(stats.dayStart))
+    val yesterdayStart = remember(todayStart) { shiftDay(todayStart, -1) }
+    val label = when (selectedDayStart) {
+        todayStart -> "Today"
+        yesterdayStart -> "Yesterday"
+        else -> SimpleDateFormat("EEE, d MMM", Locale.getDefault()).format(Date(selectedDayStart))
     }
 
     FlowRow(
@@ -388,10 +680,12 @@ private fun Header(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(
-            "Unscroll",
+            title,
             style = MaterialTheme.typography.headlineMedium,
-            color = tokens.brandAccent,
-            modifier = Modifier.padding(top = 6.dp, start = 2.dp),
+            color = if (isBrandTitle) tokens.brandAccent else MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier
+                .padding(top = 6.dp, start = 2.dp)
+                .semantics { heading() },
         )
 
         Row(
@@ -400,20 +694,24 @@ private fun Header(
         ) {
             DayStepButton(
                 direction = -1,
-                enabled = dayOffset < 6,
+                enabled = true,
                 contentDescription = "Previous day",
                 onClick = onPrev,
             )
-            Box(
+            Row(
                 modifier = Modifier
                     .defaultMinSize(minHeight = 44.dp)
                     .tactileInset(
                         shape = CircleShape,
                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                     )
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                contentAlignment = Alignment.Center,
+                    .clickable(role = Role.Button, onClick = onOpenCalendar)
+                    .semantics { contentDescription = "Selected date $label. Tap to open calendar" }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                CalendarSmallIcon(tint = MaterialTheme.colorScheme.primary)
                 Text(
                     label,
                     style = MaterialTheme.typography.labelLarge,
@@ -424,11 +722,29 @@ private fun Header(
             }
             DayStepButton(
                 direction = 1,
-                enabled = dayOffset > 0,
+                enabled = selectedDayStart < todayStart,
                 contentDescription = "Next day",
                 onClick = onNext,
             )
         }
+    }
+}
+
+@Composable
+private fun CalendarSmallIcon(tint: Color) {
+    Canvas(Modifier.size(14.dp)) {
+        val stroke = 1.5.dp.toPx()
+        val top = size.height * 0.18f
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(0f, top),
+            size = Size(size.width, size.height - top),
+            cornerRadius = CornerRadius(2.5.dp.toPx(), 2.5.dp.toPx()),
+            style = Stroke(stroke),
+        )
+        drawLine(tint, Offset(0f, size.height * 0.45f), Offset(size.width, size.height * 0.45f), stroke)
+        drawLine(tint, Offset(size.width * 0.30f, 0f), Offset(size.width * 0.30f, top + 1.dp.toPx()), stroke, StrokeCap.Round)
+        drawLine(tint, Offset(size.width * 0.70f, 0f), Offset(size.width * 0.70f, top + 1.dp.toPx()), stroke, StrokeCap.Round)
     }
 }
 
@@ -530,7 +846,19 @@ private fun BrandMark(accent: Color, sizeDp: Int = 34) {
 }
 
 @Composable
-private fun Section(title: String, content: @Composable () -> Unit) {
+fun GroupHeading(title: String) {
+    Text(
+        title,
+        style = MaterialTheme.typography.titleLarge,
+        color = MaterialTheme.colorScheme.onBackground,
+        modifier = Modifier
+            .padding(top = 4.dp, start = 4.dp)
+            .semantics { heading() },
+    )
+}
+
+@Composable
+fun Section(title: String, content: @Composable () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
@@ -549,13 +877,11 @@ private fun Section(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun HeroCard(d: ScreenData, goal: Int) {
+private fun HeroCard(summary: DaySummary, score: Int, goal: Int) {
     val tokens = UnscrollTheme.tokens
-    val s = d.stats
-    val score = d.report.score
     val ringColor = scoreColor(score, tokens)
     val statusLabel = scoreStatusLabel(score)
-    val overGoal = s.distractingMinutes > goal
+    val overGoal = summary.distractingMinutes > goal
     val fontScale = LocalDensity.current.fontScale
 
     BoxWithConstraints(
@@ -573,7 +899,6 @@ private fun HeroCard(d: ScreenData, goal: Int) {
                     contentDescription = "Daily score $score out of 100, $statusLabel"
                 },
             ) {
-                // Soft neumorphic 3-layer dial: raised outer bezel -> recessed ring track -> raised center disc
                 Box(
                     modifier = Modifier
                         .tactileRaised(
@@ -633,18 +958,18 @@ private fun HeroCard(d: ScreenData, goal: Int) {
 
         val statsBlock: @Composable () -> Unit = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Stat("Screen time", fmtMin(s.totalMinutes), MaterialTheme.colorScheme.onSurface)
+                Stat("Screen time", fmtMin(summary.totalMinutes), MaterialTheme.colorScheme.onSurface)
                 Stat(
                     label = "Distracting / goal",
-                    value = "${fmtMin(s.distractingMinutes)} / ${fmtMin(goal)}",
+                    value = "${fmtMin(summary.distractingMinutes)} / ${fmtMin(goal)}",
                     color = if (overGoal) tokens.danger else tokens.positive,
                     statusNote = if (overGoal) {
-                        "Over by ${fmtMin(s.distractingMinutes - goal)}"
+                        "Over by ${fmtMin(summary.distractingMinutes - goal)}"
                     } else {
                         "Within goal"
                     },
                 )
-                Stat("Unlocks", "${s.unlocks}", MaterialTheme.colorScheme.onSurface)
+                Stat("Unlocks", "${summary.unlocks}", MaterialTheme.colorScheme.onSurface)
             }
         }
 
@@ -790,7 +1115,82 @@ private fun CategoryCard(s: DayStats) {
 }
 
 @Composable
-private fun InsightCard(emoji: String, title: String, body: String) {
+private fun HighlightsPreviewCard(
+    report: Report,
+    onOpenInsights: () -> Unit,
+) {
+    val topInsight = report.insights.firstOrNull()
+    val topTip = report.tips.firstOrNull()
+    if (topInsight == null && topTip == null) return
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp, start = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "Highlights",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.semantics { heading() },
+            )
+            TextButton(
+                onClick = onOpenInsights,
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+            ) {
+                Text("All insights & trends")
+            }
+        }
+        if (topInsight != null) {
+            InsightCard(topInsight.emoji, topInsight.title, topInsight.body)
+        }
+        if (topTip != null) {
+            TipCard(topTip.title, topTip.action, topTip.benefit)
+        }
+    }
+}
+
+@Composable
+private fun TopAppsPreviewCard(
+    apps: List<AppUsage>,
+    onSelectApp: (AppUsage) -> Unit,
+    onOpenApps: () -> Unit,
+) {
+    val preview = apps.take(4)
+    val maxMillis = (apps.firstOrNull()?.millis ?: 1L).toFloat().coerceAtLeast(1f)
+    Section("Top apps") {
+        preview.forEachIndexed { index, app ->
+            if (index > 0) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 8.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+                )
+            }
+            AppUsageRow(
+                app = app,
+                maxMillis = maxMillis,
+                onClick = { onSelectApp(app) },
+            )
+        }
+        if (apps.size > preview.size) {
+            Spacer(Modifier.height(10.dp))
+            TextButton(
+                onClick = onOpenApps,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp),
+            ) {
+                Text("See all ${apps.size} apps")
+            }
+        }
+    }
+}
+
+@Composable
+fun InsightCard(emoji: String, title: String, body: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -824,7 +1224,7 @@ private fun InsightCard(emoji: String, title: String, body: String) {
 }
 
 @Composable
-private fun TipCard(title: String, action: String, benefit: String) {
+fun TipCard(title: String, action: String, benefit: String) {
     val tokens = UnscrollTheme.tokens
     Column(
         modifier = Modifier
@@ -886,78 +1286,73 @@ private fun TipCard(title: String, action: String, benefit: String) {
 }
 
 @Composable
-private fun TopApps(apps: List<AppUsage>) {
+fun AppUsageRow(
+    app: AppUsage,
+    maxMillis: Float,
+    onClick: () -> Unit,
+) {
     val tokens = UnscrollTheme.tokens
-    val max = (apps.firstOrNull()?.millis ?: 1L).toFloat().coerceAtLeast(1f)
-    Section("Top apps") {
-        apps.forEachIndexed { index, a ->
-            if (index > 0) {
-                HorizontalDivider(
-                    modifier = Modifier.padding(vertical = 8.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(vertical = 4.dp, horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AppIcon(pkg = app.packageName, sizeDp = 38)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    app.label,
+                    fontWeight = FontWeight.Medium,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    fmtMin(app.minutes),
+                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
             }
-            Row(
-                modifier = Modifier
+            Spacer(Modifier.height(5.dp))
+            Box(
+                Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .height(7.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(tokens.chartTrack),
             ) {
-                AppIcon(a.packageName)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            a.label,
-                            fontWeight = FontWeight.Medium,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            fmtMin(a.minutes),
-                            fontWeight = FontWeight.SemiBold,
-                            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                    Spacer(Modifier.height(5.dp))
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(7.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(tokens.chartTrack),
-                    ) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth((a.millis / max).coerceIn(0.03f, 1f))
-                                .height(7.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(categoryColor(a.category, tokens.isDark)),
-                        )
-                    }
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        "${a.category.label} · ${a.opens} opens",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
+                Box(
+                    Modifier
+                        .fillMaxWidth((app.millis / maxMillis).coerceIn(0.03f, 1f))
+                        .height(7.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(categoryColor(app.category, tokens.isDark)),
+                )
             }
+            Spacer(Modifier.height(3.dp))
+            Text(
+                "${app.category.label} · ${app.opens} opens",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
     }
 }
 
 @Composable
-private fun AppIcon(pkg: String) {
+fun AppIcon(pkg: String, sizeDp: Int = 38) {
     val ctx = LocalContext.current
     val bmp: ImageBitmap? = remember(pkg) {
         try {
-            ctx.packageManager.getApplicationIcon(pkg).toBitmap(96, 96).asImageBitmap()
+            ctx.packageManager.getApplicationIcon(pkg).toBitmap(128, 128).asImageBitmap()
         } catch (e: Exception) {
             null
         }
@@ -967,21 +1362,21 @@ private fun AppIcon(pkg: String) {
             bmp,
             contentDescription = null,
             modifier = Modifier
-                .size(38.dp)
-                .clip(RoundedCornerShape(10.dp)),
+                .size(sizeDp.dp)
+                .clip(RoundedCornerShape((sizeDp * 0.26f).dp)),
         )
     } else {
         Box(
             Modifier
-                .size(38.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .size(sizeDp.dp)
+                .clip(RoundedCornerShape((sizeDp * 0.26f).dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant),
         )
     }
 }
 
 @Composable
-private fun TrendCard(trend: List<DaySummary>, goal: Int) {
+fun TrendCard(trend: List<DaySummary>, goal: Int) {
     if (trend.size < 2) return
     val fmt = SimpleDateFormat("EEEEE", Locale.getDefault())
     Section("Last ${trend.size} days") {
@@ -1003,278 +1398,7 @@ private fun TrendCard(trend: List<DaySummary>, goal: Int) {
 }
 
 @Composable
-private fun ScoreBreakdown(r: Report) {
-    val tokens = UnscrollTheme.tokens
-    Section("How the score is calculated") {
-        Text(
-            "Starts at 100, minus:",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodySmall,
-        )
-        Spacer(Modifier.height(8.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            r.parts.forEach {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        it.label,
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        if (it.penalty == 0) "0 pts" else "−${it.penalty} pts",
-                        color = if (it.penalty == 0) {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        } else {
-                            tokens.danger
-                        },
-                        fontWeight = FontWeight.SemiBold,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                    )
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun SettingsCard(
-    goal: Int,
-    onGoal: (Int) -> Unit,
-    themeMode: ThemeMode,
-    onThemeModeChange: (ThemeMode) -> Unit,
-) {
-    val ctx = LocalContext.current
-    val settings = remember { AppSettings(ctx) }
-    val scope = rememberCoroutineScope()
-    var goalSlider by remember(goal) { mutableFloatStateOf(goal.toFloat()) }
-    var hour by remember { mutableFloatStateOf(settings.reminderHour.toFloat()) }
-
-    Section("Settings") {
-        // Appearance control
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(
-                    "Appearance",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    when (themeMode) {
-                        ThemeMode.SYSTEM -> "Follows device"
-                        ThemeMode.LIGHT -> "Always light"
-                        ThemeMode.DARK -> "Always dark"
-                    },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            AppearanceSelector(
-                selected = themeMode,
-                onSelect = onThemeModeChange,
-            )
-        }
-
-        HorizontalDivider(
-            modifier = Modifier.padding(vertical = 14.dp),
-            color = MaterialTheme.colorScheme.outlineVariant,
-        )
-
-        // Daily distraction goal
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                "Daily goal (social + video + games)",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            ValuePill(fmtMin(goalSlider.toInt()))
-        }
-        Slider(
-            value = goalSlider,
-            onValueChange = { goalSlider = it },
-            onValueChangeFinished = { onGoal((goalSlider / 15).toInt() * 15) },
-            valueRange = 30f..300f,
-            steps = 17,
-            colors = SliderDefaults.colors(
-                thumbColor = MaterialTheme.colorScheme.primary,
-                activeTrackColor = MaterialTheme.colorScheme.primary,
-                inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-            ),
-        )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("30m", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("5h", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-
-        Spacer(Modifier.height(12.dp))
-
-        // Morning report schedule
-        val h = hour.toInt()
-        val timeText = "${if (h == 12) 12 else h % 12}:00 ${if (h < 12) "AM" else "PM"}"
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                "Morning report",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            ValuePill(timeText)
-        }
-        Slider(
-            value = hour,
-            onValueChange = { hour = it },
-            onValueChangeFinished = {
-                settings.reminderHour = hour.toInt()
-                ReminderScheduler.schedule(ctx, ExistingWorkPolicy.REPLACE)
-            },
-            valueRange = 5f..12f,
-            steps = 6,
-            colors = SliderDefaults.colors(
-                thumbColor = MaterialTheme.colorScheme.primary,
-                activeTrackColor = MaterialTheme.colorScheme.primary,
-                inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-            ),
-        )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("5 AM", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("12 PM", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-
-        Spacer(Modifier.height(14.dp))
-
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Button(
-                onClick = {
-                    scope.launch {
-                        val ok = withContext(Dispatchers.Default) { Notifier.sendYesterdayReport(ctx) }
-                        if (!ok) Toast.makeText(ctx, "Allow notifications for Unscroll first", Toast.LENGTH_LONG).show()
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 48.dp),
-                shape = RoundedCornerShape(14.dp),
-            ) {
-                Text("Test morning report")
-            }
-            OutlinedButton(
-                onClick = {
-                    ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 48.dp),
-                shape = RoundedCornerShape(14.dp),
-            ) {
-                Text("Battery settings")
-            }
-        }
-
-        Text(
-            "On Xiaomi/Realme/Oppo/Vivo phones, allow Autostart and set battery to \"No restrictions\" " +
-                "for Unscroll, or the morning report may be delayed.",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(top = 10.dp),
-        )
-    }
-}
-
-@Composable
-private fun AppearanceSelector(
-    selected: ThemeMode,
-    onSelect: (ThemeMode) -> Unit,
-) {
-    val tokens = UnscrollTheme.tokens
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .tactileInset(shape = RoundedCornerShape(16.dp))
-            .padding(4.dp)
-            .selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        ThemeMode.entries.forEach { mode ->
-            val isSelected = mode == selected
-            val itemShape = RoundedCornerShape(12.dp)
-            val baseMod = Modifier
-                .weight(1f)
-                .defaultMinSize(minHeight = 48.dp)
-                .then(
-                    if (isSelected) {
-                        Modifier.tactileRaised(
-                            shape = itemShape,
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest.takeIf { !tokens.isDark }
-                                ?: MaterialTheme.colorScheme.surfaceContainerHigh,
-                            borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
-                            cornerRadius = 12.dp,
-                            elevation = 3.dp,
-                        )
-                    } else {
-                        Modifier.clip(itemShape)
-                    },
-                )
-                .selectable(
-                    selected = isSelected,
-                    onClick = { onSelect(mode) },
-                    role = Role.RadioButton,
-                )
-                .padding(horizontal = 6.dp, vertical = 10.dp)
-
-            Column(
-                modifier = baseMod,
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Text(
-                    mode.label,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (isSelected) {
-                        MaterialTheme.colorScheme.onSurface
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                )
-                if (isSelected) {
-                    Spacer(Modifier.height(3.dp))
-                    Box(
-                        Modifier
-                            .width(18.dp)
-                            .height(2.5.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary),
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ValuePill(text: String) {
+fun ValuePill(text: String) {
     Text(
         text,
         style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),

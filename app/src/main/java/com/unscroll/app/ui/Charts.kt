@@ -29,8 +29,10 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -400,5 +402,213 @@ private fun DashedLegendItem(color: Color, label: String) {
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+/** Line chart of daily score (0-100) across days with recorded activity. */
+@Composable
+fun ScoreTrendChart(
+    labels: List<String>,
+    scores: List<Int?>,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = UnscrollTheme.tokens
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val validPairs = scores.mapIndexedNotNull { idx, sc -> sc?.let { idx to it } }
+
+    Column(modifier) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "0–100 score",
+                style = MaterialTheme.typography.labelSmall,
+                color = mutedColor,
+            )
+            validPairs.lastOrNull()?.let { (_, latest) ->
+                Text(
+                    "Selected: $latest",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = scoreColor(latest, tokens),
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier.height(132.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                listOf("100", "50", "0").forEach { tick ->
+                    Text(
+                        tick,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = mutedColor,
+                    )
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Canvas(
+                Modifier
+                    .weight(1f)
+                    .height(132.dp),
+            ) {
+                val n = scores.size.coerceAtLeast(1)
+                val padX = 8.dp.toPx()
+                val usableW = (size.width - padX * 2f).coerceAtLeast(1f)
+                val stepX = if (n > 1) usableW / (n - 1) else 0f
+                val padY = 8.dp.toPx()
+                val usableH = (size.height - padY * 2f).coerceAtLeast(1f)
+
+                val dash = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 5.dp.toPx()))
+                listOf(0f, 0.25f, 0.5f, 0.75f, 1f).forEach { frac ->
+                    val y = padY + usableH * frac
+                    drawLine(
+                        color = tokens.chartGuide,
+                        start = Offset(0f, y),
+                        end = Offset(size.width, y),
+                        strokeWidth = 1.dp.toPx(),
+                        pathEffect = if (frac == 1f) null else dash,
+                    )
+                }
+
+                if (validPairs.size >= 2) {
+                    val linePath = Path()
+                    val fillPath = Path()
+                    validPairs.forEachIndexed { idx, (dayIdx, sc) ->
+                        val x = padX + dayIdx * stepX
+                        val y = padY + usableH * (1f - sc.coerceIn(0, 100) / 100f)
+                        if (idx == 0) {
+                            linePath.moveTo(x, y)
+                            fillPath.moveTo(x, padY + usableH)
+                            fillPath.lineTo(x, y)
+                        } else {
+                            linePath.lineTo(x, y)
+                            fillPath.lineTo(x, y)
+                        }
+                        if (idx == validPairs.lastIndex) {
+                            fillPath.lineTo(x, padY + usableH)
+                            fillPath.close()
+                        }
+                    }
+                    drawPath(
+                        path = fillPath,
+                        color = tokens.positiveBar.copy(alpha = 0.14f),
+                    )
+                    drawPath(
+                        path = linePath,
+                        color = tokens.positiveBar,
+                        style = Stroke(
+                            width = 2.5.dp.toPx(),
+                            cap = StrokeCap.Round,
+                            join = StrokeJoin.Round,
+                        ),
+                    )
+                }
+
+                validPairs.forEachIndexed { idx, (dayIdx, sc) ->
+                    val x = padX + dayIdx * stepX
+                    val y = padY + usableH * (1f - sc.coerceIn(0, 100) / 100f)
+                    val ptColor = scoreColor(sc, tokens)
+                    val isLast = idx == validPairs.lastIndex
+                    val outerR = if (isLast) 6.dp.toPx() else 4.2.dp.toPx()
+                    drawCircle(color = surfaceColor, radius = outerR + 1.5.dp.toPx(), center = Offset(x, y))
+                    drawCircle(color = ptColor, radius = outerR, center = Offset(x, y))
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(Modifier.fillMaxWidth()) {
+            Spacer(Modifier.width(28.dp))
+            labels.forEach {
+                Text(
+                    it,
+                    color = mutedColor,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.weight(1f),
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+/** 7-day per-app daily usage bars inside soft recessed tracks. */
+@Composable
+fun AppHistoryChart(
+    labels: List<String>,
+    minutes: List<Int>,
+    barColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = UnscrollTheme.tokens
+    val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val peak = minutes.maxOrNull() ?: 0
+    val maxScale = maxOf(peak, 15).toFloat()
+
+    Column(modifier) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Daily foreground time", style = MaterialTheme.typography.labelSmall, color = mutedColor)
+            if (peak > 0) {
+                Text("Peak ${fmtMin(peak)}", style = MaterialTheme.typography.labelSmall, color = mutedColor)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Canvas(
+            Modifier
+                .fillMaxWidth()
+                .height(112.dp),
+        ) {
+            val n = minutes.size.coerceAtLeast(1)
+            val slot = size.width / n
+            val barW = (slot * 0.44f).coerceIn(8.dp.toPx(), 22.dp.toPx())
+            val corner = barW / 2f
+
+            minutes.forEachIndexed { i, m ->
+                val x = i * slot + (slot - barW) / 2f
+                drawRoundRect(
+                    color = tokens.chartTrack,
+                    topLeft = Offset(x, 0f),
+                    size = Size(barW, size.height),
+                    cornerRadius = CornerRadius(corner, corner),
+                )
+                if (m > 0) {
+                    val h = (size.height * (m / maxScale)).coerceAtLeast(barW)
+                    drawRoundRect(
+                        color = barColor,
+                        topLeft = Offset(x, size.height - h),
+                        size = Size(barW, h),
+                        cornerRadius = CornerRadius(corner, corner),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(Modifier.fillMaxWidth()) {
+            labels.forEach {
+                Text(
+                    it,
+                    color = mutedColor,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.weight(1f),
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
     }
 }

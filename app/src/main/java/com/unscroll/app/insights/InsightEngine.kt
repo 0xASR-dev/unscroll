@@ -39,6 +39,30 @@ object InsightEngine {
     private const val KM_PER_HOUR = 5.0
     private const val PROBLEMS_PER_HOUR = 20
 
+    fun scoreParts(
+        totalMinutes: Int,
+        distractingMinutes: Int,
+        unlocks: Int,
+        lateNightMinutes: Int,
+        goal: Int,
+    ): List<ScorePart> = listOf(
+        ScorePart("Over distraction goal (${fmtMin(goal)})", minOf(40, maxOf(0, distractingMinutes - goal) / 3)),
+        ScorePart("Pickups above 50", minOf(20, maxOf(0, unlocks - 50) / 3)),
+        ScorePart("Late-night use (11 PM–5 AM)", minOf(20, lateNightMinutes / 3)),
+        ScorePart("Total screen time above 4h", minOf(20, maxOf(0, totalMinutes - 240) / 6)),
+    )
+
+    fun scoreFromSummary(summary: DaySummary, goal: Int): Int {
+        val parts = scoreParts(
+            totalMinutes = summary.totalMinutes,
+            distractingMinutes = summary.distractingMinutes,
+            unlocks = summary.unlocks,
+            lateNightMinutes = summary.lateNightMinutes,
+            goal = goal,
+        )
+        return (100 - parts.sumOf { it.penalty }).coerceIn(0, 100)
+    }
+
     fun build(s: DayStats, previous: List<DaySummary>, goal: Int): Report {
         val total = s.totalMinutes
         val distract = s.distractingMinutes
@@ -49,12 +73,7 @@ object InsightEngine {
         val dayWord = if (s.isToday) "today" else "that day"
 
         // ---------- Score (transparent: every penalty is shown in the app) ----------
-        val parts = listOf(
-            ScorePart("Over distraction goal (${fmtMin(goal)})", minOf(40, maxOf(0, distract - goal) / 3)),
-            ScorePart("Pickups above 50", minOf(20, maxOf(0, s.unlocks - 50) / 3)),
-            ScorePart("Late-night use (11 PM–5 AM)", minOf(20, late / 3)),
-            ScorePart("Total screen time above 4h", minOf(20, maxOf(0, total - 240) / 6)),
-        )
+        val parts = scoreParts(total, distract, s.unlocks, late, goal)
         val score = (100 - parts.sumOf { it.penalty }).coerceIn(0, 100)
 
         val insights = ArrayList<Insight>()
