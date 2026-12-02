@@ -131,11 +131,20 @@ private fun shiftDay(dayStart: Long, deltaDays: Int): Long {
     return c.timeInMillis
 }
 
-private fun load(ctx: Context, dayStart: Long, goal: Int): ScreenData {
-    val repo = UsageRepository(ctx)
+private fun load(
+    ctx: Context,
+    dayStart: Long,
+    todayStart: Long,
+    goal: Int,
+): ScreenData {
     val history = HistoryStore(ctx)
-    history.refreshRecent(repo)
-    val stats = repo.dayStats(dayStart)
+    val stats = if (dayStart >= todayStart) {
+        UsageRepository(ctx).dayStats(dayStart)
+    } else {
+        history.getDayStats(dayStart) ?: UsageRepository(ctx).dayStats(dayStart).also { live ->
+            if (live.totalMinutes > 0) history.saveDayStats(live)
+        }
+    }
     val saved = history.get(dayStart)
     val hasLive = stats.totalMinutes > 0
     val effectiveSummary = when {
@@ -300,6 +309,7 @@ private fun DashboardShell(
     var selectedAppPkg by rememberSaveable { mutableStateOf<String?>(null) }
     var showCalendar by rememberSaveable { mutableStateOf(false) }
     var goal by remember { mutableIntStateOf(settings.goalMinutes) }
+    var syncTick by remember { mutableIntStateOf(0) }
     var data by remember { mutableStateOf<ScreenData?>(null) }
 
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -309,9 +319,13 @@ private fun DashboardShell(
     LaunchedEffect(resumeTick) {
         todayStart = startOfDay(0)
         if (selectedDayStart > todayStart) selectedDayStart = todayStart
+        withContext(Dispatchers.Default) {
+            historyStore.refreshRecent(UsageRepository(ctx))
+        }
+        syncTick++
     }
-    LaunchedEffect(selectedDayStart, resumeTick, goal) {
-        data = withContext(Dispatchers.Default) { load(ctx, selectedDayStart, goal) }
+    LaunchedEffect(selectedDayStart, resumeTick, syncTick, goal) {
+        data = withContext(Dispatchers.Default) { load(ctx, selectedDayStart, todayStart, goal) }
     }
 
     BackHandler(enabled = selectedAppPkg != null || activeTab != AppTab.OVERVIEW) {

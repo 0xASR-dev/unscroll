@@ -71,8 +71,10 @@ import com.unscroll.app.data.AppSettings
 import com.unscroll.app.data.AppUsage
 import com.unscroll.app.data.Category
 import com.unscroll.app.data.DaySummary
+import com.unscroll.app.data.HistoryStore
 import com.unscroll.app.data.ThemeMode
 import com.unscroll.app.data.UsageRepository
+import com.unscroll.app.data.startOfDay
 import com.unscroll.app.insights.InsightEngine
 import com.unscroll.app.insights.ScorePart
 import com.unscroll.app.insights.fmtMin
@@ -384,6 +386,8 @@ fun AppDetailScreen(
     LaunchedEffect(packageName, selectedDayStart) {
         val result = withContext(Dispatchers.Default) {
             val repo = UsageRepository(ctx)
+            val historyStore = HistoryStore(ctx)
+            val today = startOfDay(0)
             val cal = Calendar.getInstance().apply { timeInMillis = selectedDayStart }
             val dayStarts = ArrayList<Long>(7)
             repeat(7) {
@@ -395,7 +399,11 @@ fun AppDetailScreen(
             val labels = ordered.map { fmt.format(Date(it)) }
             var foundOnSelected: AppUsage? = null
             val minutes = ordered.map { d ->
-                val dayStats = repo.dayStats(d)
+                val dayStats = if (d >= today) {
+                    repo.dayStats(d)
+                } else {
+                    historyStore.getDayStats(d) ?: repo.dayStats(d)
+                }
                 val match = dayStats.apps.find { it.packageName == packageName }
                 if (d == selectedDayStart) foundOnSelected = match
                 match?.minutes ?: 0
@@ -775,9 +783,9 @@ fun SettingsScreen(
         item {
             Section("Data & privacy") {
                 Text(
-                    "Unscroll reads Android's local usage event log (UsageStatsManager) and saves compact " +
-                        "daily summaries on your device to build trends beyond Android's ~7-day window. " +
-                        "This app has no server, no account, and no internet permission.",
+                    "Unscroll reads Android's local usage event log (UsageStatsManager) and archives " +
+                        "completed days locally in JSON so your full insights and app stats stay available " +
+                        "beyond Android's ~7-day window. No server, no account, no internet permission.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
