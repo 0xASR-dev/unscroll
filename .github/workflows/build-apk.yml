@@ -1,24 +1,74 @@
-name: Build APK
+name: Build APK & Release
 
 on:
   push:
+    branches: [main]
+    tags:
+      - "v*"
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional release tag (e.g. v1.0.0) to publish a GitHub Release"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
-      - uses: gradle/actions/setup-gradle@v4
-      - name: Build debug APK
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run unit tests and build APKs
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
-      - uses: actions/upload-artifact@v4
+          ./gradlew testDebugUnitTest assembleDebug assembleRelease --no-daemon
+
+      - name: Stage APKs for release and artifacts
+        run: |
+          TAG_NAME="${GITHUB_REF_NAME}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ github.event.inputs.release_tag }}" ]; then
+            TAG_NAME="${{ github.event.inputs.release_tag }}"
+          fi
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk "dist/Unscroll-${TAG_NAME}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/Unscroll-${TAG_NAME}-debug.apk"
+
+      - name: Upload workflow APK artifacts
+        uses: actions/upload-artifact@v4
         with:
           name: Unscroll-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: dist/*.apk
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.event.inputs.release_tag != '')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || github.event.inputs.release_tag }}
+          name: "Unscroll ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || github.event.inputs.release_tag }}"
+          generate_release_notes: true
+          files: dist/*.apk
+          body: |
+            ## Unscroll for Android
+
+            Download **`Unscroll-*.apk`** below and install it on Android 10+ (API 29+).
+
+            ### Quick Setup
+            1. Download **`Unscroll-${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || github.event.inputs.release_tag }}.apk`** (recommended) and open it on your Android device.
+            2. Allow **"Install unknown apps"** when prompted.
+            3. Open **Unscroll**, tap **Grant usage access**, and enable **Permit usage access**.
+            4. Allow notification permission for the optional **8:00 AM Morning Report**.
+
+            > Zero internet permission — all usage telemetry, scores, and daily JSON history stay 100% on your device.

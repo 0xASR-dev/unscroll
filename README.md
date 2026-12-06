@@ -1,70 +1,110 @@
-# Unscroll: daily screen-time insights for Android
+<div align="center">
 
-Unscroll reads your phone's usage data (the same source Digital Wellbeing uses) and turns it
-into a fitness-app-style dashboard, plus a morning notification about the previous day.
+# Unscroll
 
-* **Score (0–100):** a daily "health" ring. Every penalty is shown in the app.
-* **Screen time, distracting time vs. your goal, unlocks.**
-* **Where your time went:** Social, Video, Games, Chat, Music, News, Productive, Other.
-* **Hour-by-hour chart.** Late-night use (11 PM–5 AM) is shown in red.
-* **Real-life impact:** share of your waking day, yearly projection, and what the time equals in pages read, km walked or practice problems.
-* **Top apps:** time, number of opens, and minutes per open.
-* **Do this today:** up to 3 tips, ranked by which habit costs you the most time, each with how much time it would give back.
-* **14-day trend** with your goal line.
-* **Morning report notification** (default 8 AM, adjustable from 5 AM to 12 PM).
+**Calm, honest screen-time insights for Android — 100% on-device.**
 
-Nothing leaves the phone: there is no server, no account and no internet permission.
+[![Build APK & Release](https://github.com/0xASR-dev/unscroll/actions/workflows/build-apk.yml/badge.svg)](https://github.com/0xASR-dev/unscroll/actions/workflows/build-apk.yml)
+[![Latest Release](https://img.shields.io/github/v/release/0xASR-dev/unscroll?label=Download%20APK&color=15803d)](https://github.com/0xASR-dev/unscroll/releases/latest)
+![Android 10+](https://img.shields.io/badge/Android-10%2B%20(API%2029%2B)-2563eb)
+![Offline Privacy](https://img.shields.io/badge/Privacy-100%25%20On--Device-0f172a)
 
-## Get the APK
+[**Download Latest APK**](https://github.com/0xASR-dev/unscroll/releases/latest) · [**How Score Works**](#how-the-numbers-work) · [**Install Guide**](#download--install) · [**Architecture**](#project-layout)
 
-### Option A: GitHub (no Android Studio needed)
-1. Create a new GitHub repo and push this folder to it.
-2. Open the **Actions** tab. The **Build APK** workflow runs automatically (about 4–6 min).
-3. Open the finished run and download **Unscroll-apk** from Artifacts. Unzip it to get `app-debug.apk`.
-4. Copy the APK to your phone, open it, and allow "Install unknown apps" when asked.
+<br />
 
-### Option B: Android Studio
-Open the folder, wait for Gradle sync, plug in your phone (with USB debugging on) and press ▶ Run.
+<img src="docs/unscroll-hero.png" alt="Unscroll Screen-Time Dashboard Hero" width="100%" />
 
-## First run
-1. Tap **Grant usage access**, find **Unscroll** in the list and turn on **Permit usage access**.
-2. Allow notifications.
-3. On Xiaomi, Redmi, POCO, Realme, Oppo, Vivo or OnePlus phones, enable **Autostart** and set battery use to **No restrictions** for Unscroll. Otherwise these phones may kill the morning reminder.
-4. Tap **Test report** in Settings to check that the notification works.
+</div>
 
-## How the numbers work
-| Metric | Source / formula |
+---
+
+## Product Showcase
+
+> **Launch Video:** Once uploaded via GitHub's README attachment editor, paste the `https://github.com/user-attachments/assets/...` link below so GitHub renders the inline player directly on this page.
+<!-- Replace this comment with: <video src="https://github.com/user-attachments/assets/YOUR_ASSET_ID" controls muted width="100%"></video> -->
+
+---
+
+## Why Unscroll?
+
+Android's built-in Digital Wellbeing gives you raw numbers, but rarely tells you **what those hours cost** or **what single habit to adjust today**. Unscroll reads Android's local `UsageStatsManager` event stream directly on your phone and turns it into a clear daily health score, hourly activity timeline, long-term JSON calendar history, and an optional morning digest notification.
+
+- **Zero servers, zero accounts, zero internet permission** — your usage history never leaves your device.
+- **No intrusive overlays or lockouts** — built for clarity and awareness rather than nagging timers.
+
+---
+
+## Features
+
+| Area | What You Get |
 |---|---|
-| App time | `ACTIVITY_RESUMED` → `ACTIVITY_PAUSED` / screen-off events from `UsageStatsManager.queryEvents`, split by hour |
-| Opens | Number of times an app came to the foreground. Moving between screens of the same app within 5 s doesn't count as a new open. |
-| Unlocks | `KEYGUARD_HIDDEN` events |
-| Distracting | Social + Video + Games. Categories come from the Play Store category, plus a built-in list of common apps (Instagram, YouTube, X, Facebook, Snapchat, Reddit, ShareChat, Moj, Josh, Hotstar, and others). |
-| Score | 100 − (min after goal ÷ 3, max 40) − ((unlocks − 50) ÷ 3, max 20) − (late-night min ÷ 3, max 20) − ((total − 240) ÷ 6, max 20) |
-| Real-life equivalents | 40 pages/hour, 5 km/hour walking, 20 problems/hour, 16-hour waking day |
+| **Overview Dashboard** | **0–100 Score Ring**, total screen time, distracting time vs. daily goal, unlock count, category breakdown bar (`Where your time went`), and `24h` hourly chart with `11 PM – 5 AM` late-night hours highlighted. |
+| **Insights (`Summary` / `Trends` / `Score`)** | Translates screen time into waking-day share, yearly projection, pages read, km walked, and practice problems; displays ranked **Do this today** actions, 14-day score/goal trends, and an exact point-by-point score breakdown. |
+| **Apps & App Detail** | Per-app minutes and opens, filtered by **All / Distracting / Other**, sorted by **Most time / Most opens**, with dedicated per-app drill-down stats (`AppDetailScreen`). |
+| **Month Calendar & Local JSON History** | Interactive month picker with goal status dots (`Within goal` / `Over goal`). Completed days are archived once as compact `yyyy-MM-dd.json` snapshots + a `SharedPreferences` index so history grows far beyond Android's ~7-day system log limit with minimal battery impact. |
+| **Themes & Settings** | **System / Light / Dark** Material 3 theme switching (instant, no restart), configurable daily distracting budget (default `2h`), and **Morning Report** scheduling via `WorkManager` (default `8:00 AM`). |
 
-**Worked example:** 3h 30m (210 min) of distracting use with a 2h (120 min) goal, 86 unlocks,
-20 min late-night use and 5h (300 min) total:
-* Goal penalty: (210 − 120) ÷ 3 = 30
-* Pickups penalty: (86 − 50) ÷ 3 = 12
-* Late-night penalty: 20 ÷ 3 = 6
-* Screen-time penalty: (300 − 240) ÷ 6 = 10
-* **Score: 100 − 58 = 42**
+---
 
-The same 210 min works out to 22% of a 16-hour day, or 1,278 hours (about 53 days) a year.
-That is about 140 pages, a 17.5 km walk, or 70 practice problems.
+## Download & Install
 
-## Known limits (honest)
-* **Notification counts aren't available.** Android doesn't give regular apps the per-app notification counts that Digital Wellbeing shows.
-* **History length.** Android keeps the raw usage log for only about a week. Unscroll saves a small daily summary every time it runs, so trends grow from the day you install it.
-* **Small differences from Digital Wellbeing.** Totals may be off by a few minutes, because Unscroll counts time between app open and app close events and ignores the launcher and sessions under 30 s.
-* **Android only.** iOS doesn't let third-party apps read Screen Time data like this.
+### Option A: Download Prebuilt APK (Recommended)
+1. Open [**Releases**](https://github.com/0xASR-dev/unscroll/releases/latest) and download **`Unscroll-<version>.apk`**.
+2. Open the APK on your Android phone (`Android 10 / API 29+`) and allow **"Install unknown apps"** if prompted.
+3. Launch **Unscroll**, tap **Grant usage access**, and enable **Permit usage access**.
+4. Grant notification permission to receive the daily **Morning Report** (default `8:00 AM`).
 
-## Project layout
+> **OEM Tip (Xiaomi / Redmi / POCO / Realme / Oppo / Vivo / OnePlus):** Enable **Autostart** and set battery optimization to **No restrictions** for Unscroll so the OS does not kill the morning report schedule.
+
+### Option B: Build from Source
+```bash
+# Prerequisites: JDK 17 + Android SDK (compileSdk 35)
+./gradlew assembleRelease
 ```
+Or open the repository root in **Android Studio**, wait for Gradle sync, connect your Android device with USB debugging enabled, and click **Run**.
+
+---
+
+## How the Numbers Work
+
+| Metric | Source / Calculation |
+|---|---|
+| **App Time** | Paired `ACTIVITY_RESUMED` → `ACTIVITY_PAUSED` / `SCREEN_NON_INTERACTIVE` / `DEVICE_SHUTDOWN` events from `UsageStatsManager.queryEvents`, querying 12h before midnight to catch cross-midnight sessions, tracking active activity classes per package, and ignoring launchers, `com.android.systemui`, and < 30 s blips. |
+| **App Opens** | Foreground launches (`ACTIVITY_RESUMED`), treating < 5 s return gaps to the same package as continuations rather than separate opens. |
+| **Unlocks** | `KEYGUARD_HIDDEN` events within the selected calendar day. |
+| **Distracting Apps** | `Social` + `Video` + `Games` categories (from `ApplicationInfo.category` plus built-in app matching). `Chat`, `Music`, `News`, `Productive`, and `Other` count toward total time without penalizing your distraction budget. |
+| **Daily Score (0–100)** | `100 − min((distracting − goal) ÷ 3, 40) − min((unlocks − 50) ÷ 3, 20) − min(lateNightMin ÷ 3, 20) − min((totalMin − 240) ÷ 6, 20)` |
+| **Real-Life Scale** | `40 pages/hour`, `5 km/hour` walk, `20 practice problems/hour`, based on a `16-hour` waking day. |
+
+---
+
+## Known Limits
+
+- **Notification counts unavailable:** Android does not expose per-app notification counts to regular user apps the way system Digital Wellbeing does.
+- **Pre-install history:** Android retains detailed `UsageEvents` for roughly 7 days. From the day you install Unscroll onward, `HistoryStore` writes completed days once to local JSON so multi-week and multi-month calendar history persists automatically.
+- **Minor variance vs. Digital Wellbeing:** Totals can differ by a couple of minutes because Unscroll filters out launchers and < 30 s micro-sessions.
+- **Android only:** Built exclusively for Android `minSdk 29+`.
+
+---
+
+## Project Layout
+
+```text
 app/src/main/java/com/unscroll/app/
-  data/UsageRepository.kt   usage events → per-app time, opens, unlocks, hourly
-  data/Store.kt             saved daily history + settings
-  insights/InsightEngine.kt score, real-life impact, ranked tips
-  work/DailyReport.kt       morning notification (WorkManager, reschedules itself daily)
-  ui/                       Jetpack Compose dashboard + charts
+├── MainActivity.kt             Single-activity Compose host + theme persistence
+├── UnscrollApp.kt              Application initialization & WorkManager setup
+├── data/
+│   ├── UsageRepository.kt      UsageStatsManager event parser (per-app, opens, hourly, unlocks)
+│   └── Store.kt                HistoryStore (SharedPreferences index + per-day JSON) & AppSettings
+├── insights/
+│   └── InsightEngine.kt        0–100 score math, real-life impact cards, ranked daily tips
+├── work/
+│   └── DailyReport.kt          Self-rescheduling WorkManager morning notification
+└── ui/
+    ├── Dashboard.kt            Scaffold, 4-tab navigation, Overview screen, DateHeader
+    ├── Screens.kt              Insights (Summary/Trends/Score), Apps, App Detail, Settings
+    ├── CalendarSheet.kt        Interactive MonthCalendarDialog backed by HistoryStore
+    ├── Charts.kt               Score ring, category bar, 24h bar chart, 14-day trends
+    └── Theme.kt                Material 3 System / Light / Dark semantic tokens
 ```
