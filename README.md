@@ -9,7 +9,7 @@
 ![Android 10+](https://img.shields.io/badge/Android-10%2B%20(API%2029%2B)-2563eb)
 ![Offline Privacy](https://img.shields.io/badge/Privacy-100%25%20On--Device-0f172a)
 
-[**Download Latest APK**](https://github.com/0xASR-dev/unscroll/releases/latest) · [**How Score Works**](#how-the-numbers-work) · [**Install Guide**](#download--install) · [**Architecture**](#project-layout)
+[**Website**](https://0xasr-dev.github.io/unscroll/) · [**Download Latest APK**](https://github.com/0xASR-dev/unscroll/releases/latest) · [**How Score Works**](#how-the-numbers-work) · [**Install Guide**](#download--install) · [**Architecture**](#project-layout)
 
 <br />
 <!-- 
