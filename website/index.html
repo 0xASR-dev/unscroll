@@ -1,0 +1,720 @@
+<!doctype html>
+<html lang="en" data-type="software" data-radius="soft" data-ground="sand" data-buttons="arrow" data-motion>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Unscroll: screen-time tracker for Android</title>
+<meta name="description" content="Unscroll reads Android UsageStatsManager locally and turns daily foreground events into a 0–100 score, hourly heatmaps, JSON history, and morning reports.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Unscroll: screen-time tracker for Android">
+<meta property="og:description" content="On-device Android screen-time scores, hourly activity heatmaps, month calendar history, and 8 AM morning reports.">
+<meta property="og:image" content="share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#f7f9fa">
+<meta name="site-kind" content="software">
+<meta name="page-type" content="software">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400..700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/system.css">
+<link rel="stylesheet" href="assets/ui/cards.css">
+<link rel="stylesheet" href="assets/motion/motion.css">
+<link rel="stylesheet" href="assets/backgrounds/backgrounds.css">
+<link rel="stylesheet" href="assets/layout/layout.css">
+<link rel="stylesheet" href="assets/icons/icon.css">
+<style>
+:root {
+  --p-bg: #f7f9fa; --p-surface: #ecf0f2; --p-ink: #1f3038; --p-muted: #4b5960;
+  --p-accent: #0d7480; --p-accent-ink: #ffffff; --p-action: #0d7480; --p-action-ink: #ffffff;
+  --p-inv-bg: #1f3038; --p-inv-surface: #2c3c44; --p-inv-ink: #f7f9fa; --p-inv-muted: #b0b9be;
+  --p-inv-accent: #f7f9fa; --p-inv-accent-ink: #1f3038; --p-inv-action: #f7f9fa; --p-inv-action-ink: #1f3038;
+  --font-display: "Familjen Grotesk", system-ui, sans-serif;
+  --font-text: "Familjen Grotesk", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --display-weight: 400;
+  --display-tracking: -0.03em;
+  --display-tracking-xl: -0.04em;
+}
+</style>
+<link rel="stylesheet" href="assets/ui/base.css">
+<link rel="stylesheet" href="assets/ui/stat/fragment.css">
+<link rel="stylesheet" href="assets/ui/checklist/fragment.css">
+<link rel="stylesheet" href="assets/ui/notify/fragment.css">
+<link rel="stylesheet" href="assets/ui/toggles/fragment.css">
+<link rel="stylesheet" href="assets/ui/slider/fragment.css">
+<link rel="stylesheet" href="assets/diagrams/diagram.css">
+<script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
+<script src="assets/backgrounds/backgrounds.js"></script>
+<script>document.documentElement.classList.add('mo-js');setTimeout(()=>document.documentElement.classList.add('mo-safe'),2500)</script>
+<link rel="modulepreload" href="assets/moments/moments.js">
+<link rel="modulepreload" href="assets/moments/lib.js">
+<link rel="modulepreload" href="assets/moments/word-highlight/moment.js">
+<style>
+  /* Body copy stays 7:1+ in --ink */
+  .hero--centred .hero__lead,
+  main p.t-lead,
+  .rows .rows__name small { color: var(--ink); }
+  .rows .rows__name small { display: block; font-weight: 400; font-size: var(--t-small); opacity: 0.85; margin-top: 2px; }
+
+  .sound-btn { background: none; border: 0; font: 500 15px/1 var(--font-text); color: var(--ink); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 8px; white-space: nowrap; }
+  .sound-btn:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; border-radius: 6px; }
+  .brand-svg { width: 22px; height: 22px; flex: 0 0 auto; }
+
+  /* Hero window composition inside centred frame */
+  .hero__window { background: radial-gradient(95% 75% at 15% 15%, #b9dfe4 0%, transparent 55%), radial-gradient(85% 70% at 88% 20%, #cce6d8 0%, transparent 52%), linear-gradient(155deg, #dbe9ee 0%, #c8dce2 58%, #bad1d9 100%); }
+  .d-win { border-radius: 14px; border: 1px solid rgba(255, 255, 255, 0.14); overflow: hidden; box-shadow: 0 18px 48px -18px rgba(15, 23, 42, 0.55); }
+  .d-win__bar { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid rgba(255, 255, 255, 0.1); font-size: 13px; color: #cbd5e1; }
+  .d-win__bar b { color: #ffffff; font-weight: 500; }
+  .d-win__bar .sp { flex: 1; }
+  .d-win__dots { display: inline-flex; gap: 6px; }
+  .d-win__dots i { width: 9px; height: 9px; border-radius: 50%; background: rgba(255, 255, 255, 0.28); display: block; }
+  .d-win--dark { background: #14181b; color: #f7f9fa; }
+  .d-win--dark .d-win__body { display: grid; grid-template-columns: 220px 1fr; min-height: 220px; }
+  .d-win--dark.is-light-mode { background: #ffffff; color: #16181a; border-color: rgba(15, 23, 42, 0.12); }
+  .d-win--dark.is-light-mode .d-win__bar { border-bottom-color: rgba(15, 23, 42, 0.08); color: #334155; }
+  .d-win--dark.is-light-mode .d-win__bar b { color: #1f3038; }
+  .d-win--dark.is-light-mode .hero-side { border-right-color: rgba(15, 23, 42, 0.08); }
+  .d-win--dark.is-light-mode .hero-day { color: #334155; }
+  .d-win--dark.is-light-mode .hero-day.is-on { background: rgba(13, 116, 128, 0.12); color: #1f3038; }
+  .d-win--dark.is-light-mode .hero-metric span,
+  .d-win--dark.is-light-mode .hero-ring__val small { color: #334155; }
+  .d-win--dark.is-light-mode .hero-metric b { color: #1f3038; }
+
+  .hero-side { border-right: 1px solid rgba(255, 255, 255, 0.1); padding: 10px 12px; display: grid; align-content: start; gap: 4px; }
+  .hero-day { appearance: none; border: 0; background: transparent; color: #cbd5e1; text-align: left; padding: 8px 10px; border-radius: 9px; font: 400 13px/1.3 var(--font-text); display: flex; justify-content: space-between; align-items: center; cursor: pointer; min-height: 36px; }
+  .hero-day b { font-weight: 500; font-family: var(--font-mono); font-size: 12px; }
+  .hero-day.is-on { background: rgba(255, 255, 255, 0.12); color: #ffffff; }
+  .hero-theme { display: inline-flex; gap: 4px; background: rgba(148, 163, 184, 0.18); padding: 2px; border-radius: 99px; }
+  .hero-theme button { appearance: none; border: 0; background: transparent; color: inherit; font: 500 11px/1 var(--font-text); padding: 5px 10px; border-radius: 99px; cursor: pointer; }
+  .hero-theme button.is-on { background: #0d7480; color: #ffffff; }
+
+  .hero-main { padding: 14px 20px; display: grid; gap: 12px; align-content: start; }
+  .hero-score-row { display: flex; align-items: center; gap: 20px; }
+  .hero-ring { position: relative; width: 80px; height: 80px; flex: 0 0 auto; display: grid; place-items: center; }
+  .hero-ring svg { width: 80px; height: 80px; transform: rotate(-90deg); }
+  .hero-ring__val { position: absolute; text-align: center; line-height: 1; }
+  .hero-ring__val strong { display: block; font-size: 24px; font-weight: 500; font-family: var(--font-mono); }
+  .hero-ring__val small { font-size: 11px; color: #cbd5e1; }
+  .hero-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 20px; flex: 1; }
+  .hero-metric span { display: block; font-size: 12px; color: #cbd5e1; }
+  .hero-metric b { display: block; font-size: 16px; font-weight: 500; color: #ffffff; margin-top: 2px; }
+  .hero-metric em { font-style: normal; font-size: 13px; font-weight: 500; }
+  .hero-catbar { height: 10px; border-radius: 99px; overflow: hidden; display: flex; gap: 3px; }
+  .hero-catbar i { display: block; height: 100%; border-radius: 99px; }
+
+  /* App frame explorer (#product) */
+  .app.ui { display: grid; grid-template-columns: minmax(0, 4.4fr) minmax(0, 7.6fr); margin-top: var(--s-5); height: clamp(380px, calc(100svh - 320px), 520px); background: var(--u-bg); border: 1px solid var(--u-border); border-radius: var(--u-r); box-shadow: var(--u-shadow); overflow: hidden; transition: background 180ms ease, color 180ms ease; }
+  .app.is-dark-preview { --u-bg: #111619; --u-panel: #182024; --u-border: rgba(255, 255, 255, 0.14); --u-line: rgba(255, 255, 255, 0.1); --u-text: #f1f5f9; --u-muted: #cbd5e1; background: #111619; color: #f1f5f9; }
+  .app > .app__pane { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+  .app > .app__pane + .app__pane { border-left: 1px solid var(--u-line); padding: 18px 22px; display: flex; flex-direction: column; gap: 12px; }
+  .app > .app__pane::after { content: ""; position: absolute; inset: auto 0 0 0; height: 36px; background: linear-gradient(transparent, var(--u-bg)); pointer-events: none; }
+
+  .exp-list-head { padding: 12px 16px; border-bottom: 1px solid var(--u-line); display: flex; justify-content: space-between; align-items: center; font-size: 13px; font-weight: 500; color: var(--u-text); }
+  .exp-days { display: grid; }
+  .exp-day { appearance: none; border: 0; border-bottom: 1px solid var(--u-line); background: transparent; color: var(--u-text); padding: 10px 16px; text-align: left; display: flex; align-items: center; justify-content: space-between; font: 400 13px/1.35 var(--font-text); cursor: pointer; }
+  .exp-day.is-selected { background: rgba(13, 116, 128, 0.1); }
+  .exp-day__meta span { display: block; font-size: 12px; color: var(--u-muted); }
+  .exp-day__badge { font-family: var(--font-mono); font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 99px; background: #dcfce7; color: #14532d; }
+  .exp-day__badge.is-over { background: #fee2e2; color: #7f1d1d; }
+
+  .exp-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .exp-tabs { display: inline-flex; gap: 4px; background: var(--u-panel); padding: 4px; border-radius: 10px; border: 1px solid var(--u-line); }
+  .exp-tab { appearance: none; border: 0; background: transparent; color: var(--u-text); font: 500 13px/1 var(--font-text); padding: 8px 12px; border-radius: 7px; cursor: pointer; min-height: 36px; opacity: 0.78; }
+  .exp-tab.is-active { background: var(--u-bg); color: var(--u-text); opacity: 1; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1); }
+
+  .exp-overview { display: grid; grid-template-columns: 1fr 1.15fr; gap: 14px; }
+  .exp-card { background: var(--u-panel); border: 1px solid var(--u-line); border-radius: 12px; padding: 12px 14px; color: var(--u-text); }
+  .exp-card h3 { margin: 0 0 8px; font-size: 14px; font-weight: 500; font-family: var(--font-text); }
+  .exp-ring-wrap { display: flex; align-items: center; gap: 14px; }
+  .exp-ring-svg { width: 82px; height: 82px; transform: rotate(-90deg); flex: 0 0 auto; }
+  .exp-cat { display: flex; justify-content: space-between; align-items: center; font-size: 13px; padding: 3px 0; }
+  .exp-cat span { display: inline-flex; align-items: center; gap: 7px; }
+  .exp-cat i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .exp-tag { font-style: normal; font-size: 11px; padding: 1px 6px; border-radius: 99px; background: #fce7f3; color: #831843; font-weight: 500; }
+  .exp-hourly { display: flex; align-items: flex-end; gap: 4px; height: 68px; padding-top: 6px; }
+  .exp-hbar { flex: 1; display: flex; justify-content: center; align-items: flex-end; height: 100%; }
+  .exp-hbar i { display: block; width: 100%; border-radius: 3px 3px 2px 2px; }
+  .exp-axis { display: flex; justify-content: space-between; font-size: 11px; color: var(--u-muted); margin-top: 6px; font-family: var(--font-mono); }
+
+  .exp-apps { display: grid; gap: 10px; }
+  .exp-app__top { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px; }
+  .exp-app__top span { color: var(--u-muted); font-family: var(--font-mono); font-size: 12px; }
+  .exp-app__track { height: 7px; border-radius: 99px; background: var(--u-line); overflow: hidden; }
+  .exp-app__track i { display: block; height: 100%; border-radius: 99px; }
+  .exp-toast { padding: 10px 14px; border-radius: 10px; background: #14532d; color: #ffffff; font-size: 13px; }
+
+  /* Features 2x2 */
+  #features .panel { --p-h: 280px; }
+  .nav .menu-card .panel { --p-h: 160px; }
+
+  /* Architecture diagram sizing */
+  #architecture .frame--split { --ratio: 82%; background: var(--surface); }
+  #architecture .dg { width: 100%; height: 100%; }
+  @media (max-width: 639px) { #architecture .frame--split { --ratio: 120%; } }
+
+  /* Interactive Score Formula Simulator (#download) */
+  #download .frame--split { --ratio: 0px; align-items: stretch; padding: 36px 28px; background: var(--p-surface); }
+  #download .rows > li { padding-block: 14px; }
+  .sim-card { width: 100%; display: grid; gap: 20px; align-content: start; border: 0; background: transparent; box-shadow: none; padding: 0; }
+  .sim-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+  .sim-score { font-family: var(--font-mono); font-size: 28px; font-weight: 500; color: #0f5132; white-space: nowrap; flex-shrink: 0; }
+  .sim-row { display: grid; gap: 8px; }
+  .sim-row__top { display: flex; justify-content: space-between; font-size: 14px; color: var(--ink); }
+  .sim-row__top output { font-family: var(--font-mono); font-weight: 500; color: var(--ink); }
+  .sim-row input[type="range"] { width: 100%; accent-color: var(--action); cursor: pointer; min-height: 44px; margin: 0; }
+  .sim-penalties { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 13px; color: var(--ink); }
+  .sim-penalties div { display: flex; justify-content: space-between; }
+  .sim-penalties b { color: var(--ink); font-family: var(--font-mono); font-weight: 500; }
+
+  /* Close wordmark without ascender clipping */
+  .close__word { font-size: clamp(56px, 12vw, 176px); line-height: 1.06; overflow: visible; }
+
+  /* FAQ manifest proof card & crisp uncrossed checklist labels */
+  .faq-manifest { margin-top: 24px; max-width: 100%; }
+  .ui-panel.ui-checks .ui-check.is-done .ui-check__label { text-decoration: none; color: var(--u-text); opacity: 1; }
+
+  @media (min-width: 640px) and (max-width: 1279px) {
+    /* Ensure sections stay full viewport height at tablet widths */
+    main > :is(section, .section):not(.hero, .section--hero),
+    footer.closing { min-height: calc(var(--h, 1) * 100vh); }
+  }
+  @media (max-width: 1023px) {
+    .app.ui { grid-template-columns: minmax(0, 1fr); height: auto; min-height: 440px; }
+    .app > .app__pane--list { max-height: 176px; }
+    .app > .app__pane + .app__pane { border-left: 0; border-top: 1px solid var(--u-line); }
+    .exp-overview { grid-template-columns: minmax(0, 1fr); }
+    #features { --hm: 2; }
+  }
+  @media (max-width: 639px) {
+    #features .panel { --p-h: 190px; }
+    #download, #faq { --hm: 2; }
+    .d-win--dark .d-win__body { grid-template-columns: 1fr; min-height: 210px; }
+    .hero-side { display: none; }
+    .hero-score-row { gap: 14px; }
+    .hero-metrics { gap: 8px 14px; }
+    .app > .app__pane--list { display: none; }
+    .app > .app__pane + .app__pane { border-top: 0; padding: 14px; }
+    .sim-penalties { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<!-- kind: software | deal: hero centred, nav-cards, footer-statement, close-type, space, buttons arrow, mark wordmark, ground sand, bg-band on product, bg-dots on faq | moments: word-highlight (#statement) | effect: gradient-mesh in hero window -->
+<header class="nav">
+  <div class="wrap nav__bar">
+    <a class="skip-link" href="#top">Skip to content</a>
+    <a class="nav__logo" href="#top">
+      <svg class="brand-svg" viewBox="0 0 64 64" aria-hidden="true">
+        <rect width="64" height="64" rx="16" fill="#0d7480"/>
+        <path d="M40.5 22.5a13.5 13.5 0 1 1-17 0" fill="none" stroke="#ffffff" stroke-width="5" stroke-linecap="round"/>
+        <path d="M32 16v17m0 0-6-6m6 6 6-6" fill="none" stroke="#ffffff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      Unscroll
+    </a>
+    <nav class="nav__links" aria-label="Main">
+      <div class="nav__item">
+        <a class="nav__link" href="#features">Features <svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+        <div class="nav__menu">
+          <div class="wrap grid">
+            <a class="menu-card span-4" href="#product">
+              <div class="panel"><div class="stage stage--fade-br"><div class="at-corner fit" style="--fit-max:320px;--ax:20px;--ay:20px"><div class="ui ui-panel ui-stat"><div class="ui-stat__top"><span class="ui-stat__label">Daily score</span></div><div class="ui-stat__line"><span class="ui-stat__num">76</span><span class="ui-chip ui-chip--plain">Balanced</span></div></div></div></div></div>
+              <p class="t-card">Live app screens</p>
+              <span class="muted">Overview, Insights, Apps, Settings</span>
+            </a>
+            <a class="menu-card span-4" href="#architecture">
+              <div class="panel"><div class="stage stage--fade-br"><div class="at-corner fit" style="--fit-max:320px;--ax:20px;--ay:20px"><div class="ui ui-panel ui-checks"><div class="ui-checks__head"><span class="ui-title">Local JSON archive</span><span class="ui-spacer"></span><span class="ui-meta">v2</span></div><div class="ui-checks__bar"><i style="--k:0.85"></i></div></div></div></div></div>
+              <p class="t-card">Storage pipeline</p>
+              <span class="muted">Per-day JSON snapshots past 7 days</span>
+            </a>
+            <a class="menu-card span-4" href="#download">
+              <div class="panel"><div class="stage stage--fade-br"><div class="at-corner fit" style="--fit-max:320px;--ax:20px;--ay:20px"><div class="ui ui-panel ui-toggles"><div class="ui-head"><span class="ui-title">Score penalties</span><span class="ui-spacer"></span><span class="ui-meta">0–100</span></div></div></div></div></div>
+              <p class="t-card">Score calculator</p>
+              <span class="muted">Test pickups, budget, and late-night math</span>
+            </a>
+          </div>
+        </div>
+      </div>
+      <div class="nav__item"><a class="nav__link" href="#product">Screens</a></div>
+      <div class="nav__item"><a class="nav__link" href="#architecture">Pipeline</a></div>
+      <div class="nav__item"><a class="nav__link" href="#faq">Questions</a></div>
+    </nav>
+    <div class="nav__actions">
+      <button type="button" class="nav__link sound-btn" data-sound-toggle aria-pressed="true" aria-label="Mute UI sound effects">
+        <span data-sound-label>Sound on</span>
+      </button>
+      <a class="btn btn--primary" href="https://github.com/0xASR-dev/unscroll/releases/latest" data-sfx="chime">Download APK<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+    </div>
+    <button class="nav__toggle" type="button" aria-expanded="false" aria-label="Menu"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 13h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero hero--centred" data-enter aria-labelledby="hero-h">
+    <div class="wrap"><div class="hero-text">
+      <div class="hero__c">
+        <a class="pill" href="#download"><span>Release v1.0.0</span><span class="muted">Android 10+ offline APK</span></a>
+        <h1 id="hero-h">Screen-time tracker for Android</h1>
+        <p class="hero__lead">Unscroll reads UsageStatsManager on your phone and converts foreground sessions into a 0–100 score, hourly heatmaps, and 8 AM morning reports.</p>
+        <div class="btn-row">
+          <a class="btn btn--primary" href="https://github.com/0xASR-dev/unscroll/releases/latest" data-sfx="chime">Download APK<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+          <a class="btn btn--secondary" href="#product">Inspect live app</a>
+        </div>
+      </div>
+      <div class="hero__window" data-fx="gradient-mesh" data-fx-seed="11" role="img" aria-label="Interactive Unscroll day preview showing score ring and category breakdown">
+        <div class="ly-piece d-win d-win--dark ui">
+          <div class="d-win__bar">
+            <span class="d-win__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span><b>Unscroll</b> · UsageStatsManager</span>
+            <span class="sp"></span>
+            <span class="hero-theme" role="group" aria-label="Window theme">
+              <button type="button" class="is-on" data-hero-theme="dark" data-sfx="tick">Dark</button>
+              <button type="button" data-hero-theme="light" data-sfx="tick">Light</button>
+            </span>
+          </div>
+          <div class="d-win__body">
+            <div class="hero-side" role="group" aria-label="Recorded days">
+              <button type="button" class="hero-day is-on" data-hero-day="dec2" data-sfx="tick"><span>Wed, 2 Dec</span><b>76</b></button>
+              <button type="button" class="hero-day" data-hero-day="dec1" data-sfx="tick"><span>Tue, 1 Dec</span><b>20</b></button>
+              <button type="button" class="hero-day" data-hero-day="nov29" data-sfx="tick"><span>Sun, 29 Nov</span><b>80</b></button>
+            </div>
+            <div class="hero-main">
+              <div class="hero-score-row">
+                <div class="hero-ring">
+                  <svg viewBox="0 0 88 88" aria-hidden="true">
+                    <circle cx="44" cy="44" r="36" fill="none" stroke="rgba(148,163,184,0.28)" stroke-width="8"/>
+                    <circle data-hero-ring cx="44" cy="44" r="36" fill="none" stroke="#4ade80" stroke-width="8" stroke-linecap="round" stroke-dasharray="172 227"/>
+                  </svg>
+                  <div class="hero-ring__val"><strong data-hero-score>76</strong><small>score</small></div>
+                </div>
+                <div class="hero-metrics">
+                  <div class="hero-metric"><span>Screen time</span><b data-hero-total>4h 26m</b></div>
+                  <div class="hero-metric"><span>Distracting / goal</span><b data-hero-dist>47m / 2h</b></div>
+                  <div class="hero-metric"><span>Daily status</span><em data-hero-label style="color:#4ade80">Balanced</em></div>
+                  <div class="hero-metric"><span>Budget check</span><em data-hero-goal style="color:#4ade80">Within goal</em></div>
+                </div>
+              </div>
+              <div class="hero-catbar" data-hero-bar aria-hidden="true"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div></div>
+  </section>
+
+  <section class="section ground-surface" id="product" aria-labelledby="product-h">
+    <div class="wrap">
+      <div class="grid">
+        <div class="span-5">
+          <h2 id="product-h">Four Unscroll screens on one stream</h2>
+        </div>
+        <div class="span-6 start-7">
+          <p class="t-lead">Switch days or inspect Overview, Insights, Apps, and Settings. Completed days load from cached per-day JSON files.</p>
+          <p><a class="link" href="#architecture">See JSON storage pipeline</a></p>
+        </div>
+      </div>
+
+      <div class="ui app fill" role="img" aria-label="Interactive Unscroll screen explorer across Overview, Insights, Apps, and Settings">
+        <div class="app__pane app__pane--list">
+          <div class="exp-list-head"><span>Calendar history</span><span class="ui-meta">JSON v2</span></div>
+          <div class="exp-days">
+            <button type="button" class="exp-day is-selected" data-exp-day="dec2" data-sfx="tick"><span class="exp-day__meta"><b>Wed, 2 Dec</b><span>4h 26m total · 47m distracting</span></span><span class="exp-day__badge">76</span></button>
+            <button type="button" class="exp-day" data-exp-day="dec1" data-sfx="tick"><span class="exp-day__meta"><b>Tue, 1 Dec</b><span>10h 10m total · 8h 38m distracting</span></span><span class="exp-day__badge is-over">20</span></button>
+            <button type="button" class="exp-day" data-exp-day="nov29" data-sfx="tick"><span class="exp-day__meta"><b>Sun, 29 Nov</b><span>4h 08m total · 1h 58m distracting</span></span><span class="exp-day__badge">80</span></button>
+            <button type="button" class="exp-day" data-exp-day="dec2" data-sfx="tick"><span class="exp-day__meta"><b>Sat, 28 Nov</b><span>3h 52m total · 1h 24m distracting</span></span><span class="exp-day__badge">84</span></button>
+            <button type="button" class="exp-day" data-exp-day="dec1" data-sfx="tick"><span class="exp-day__meta"><b>Fri, 27 Nov</b><span>6h 40m total · 3h 18m distracting</span></span><span class="exp-day__badge is-over">46</span></button>
+            <button type="button" class="exp-day" data-exp-day="nov29" data-sfx="tick"><span class="exp-day__meta"><b>Thu, 26 Nov</b><span>4h 12m total · 1h 45m distracting</span></span><span class="exp-day__badge">78</span></button>
+            <button type="button" class="exp-day" data-exp-day="dec2" data-sfx="tick"><span class="exp-day__meta"><b>Wed, 25 Nov</b><span>3h 34m total · 1h 02m distracting</span></span><span class="exp-day__badge">89</span></button>
+            <button type="button" class="exp-day" data-exp-day="nov29" data-sfx="tick"><span class="exp-day__meta"><b>Tue, 24 Nov</b><span>4h 50m total · 1h 52m distracting</span></span><span class="exp-day__badge">74</span></button>
+          </div>
+        </div>
+
+        <div class="app__pane app__pane--open">
+          <div class="exp-top">
+            <div>
+              <strong data-exp-date>Wed, 2 Dec</strong>
+              <span class="ui-meta" style="margin-left:10px" data-exp-status>Balanced · Within goal</span>
+            </div>
+            <div class="exp-tabs" role="tablist" aria-label="Unscroll screens">
+              <button type="button" class="exp-tab is-active" role="tab" aria-selected="true" data-exp-tab="overview" data-sfx="tick">Overview</button>
+              <button type="button" class="exp-tab" role="tab" aria-selected="false" data-exp-tab="insights" data-sfx="tick">Insights</button>
+              <button type="button" class="exp-tab" role="tab" aria-selected="false" data-exp-tab="apps" data-sfx="tick">Apps</button>
+              <button type="button" class="exp-tab" role="tab" aria-selected="false" data-exp-tab="settings" data-sfx="tick">Settings</button>
+            </div>
+          </div>
+
+          <div data-exp-panel="overview">
+            <div class="exp-overview">
+              <div class="exp-card">
+                <h3>Daily score</h3>
+                <div class="exp-ring-wrap">
+                  <svg class="exp-ring-svg" viewBox="0 0 88 88" aria-hidden="true">
+                    <circle cx="44" cy="44" r="38" fill="none" stroke="var(--u-line)" stroke-width="8"/>
+                    <circle data-exp-ring cx="44" cy="44" r="38" fill="none" stroke="#15803d" stroke-width="8" stroke-linecap="round" stroke-dasharray="181 239"/>
+                  </svg>
+                  <div style="display:grid;gap:5px;font-size:13px">
+                    <div><strong style="font-size:22px;font-family:var(--font-mono)" data-exp-score>76</strong> <span class="ui-meta">/ 100</span></div>
+                    <div>Screen time: <b data-exp-total>4h 26m</b></div>
+                    <div>Distracting: <b data-exp-dist>47m / 2h</b></div>
+                    <div>Pickups: <b data-exp-unlocks>0</b></div>
+                  </div>
+                </div>
+              </div>
+              <div class="exp-card">
+                <h3>Where time went</h3>
+                <div class="hero-catbar" data-exp-bar style="margin-bottom:8px"></div>
+                <div data-exp-cats></div>
+              </div>
+            </div>
+            <div class="exp-card" style="margin-top:12px">
+              <div style="display:flex;justify-content:space-between;align-items:center">
+                <h3>Your day, hour by hour</h3>
+                <span class="ui-meta">11 PM – 5 AM shaded</span>
+              </div>
+              <div class="exp-hourly" data-exp-hourly></div>
+              <div class="exp-axis"><span>12a</span><span>6a</span><span>12p</span><span>6p</span><span>12a</span></div>
+            </div>
+          </div>
+
+          <div data-exp-panel="insights" hidden>
+            <div class="exp-overview">
+              <div class="exp-card">
+                <h3>What it means</h3>
+                <p style="margin:0 0 6px;font-size:14px"><b>Real-life equivalent</b></p>
+                <p style="margin:0;font-size:13px;color:var(--u-muted)">Distracting time maps at 40 pages/hour reading, 5 km/hour walking, or 20 practice problems/hour across a 16-hour waking day.</p>
+              </div>
+              <div class="exp-card">
+                <h3>Do this today</h3>
+                <p style="margin:0 0 6px;font-size:14px"><b>Shrink top distracting app</b></p>
+                <p style="margin:0;font-size:13px;color:var(--u-muted)">Ranked by minutes spent so trimming half reclaims up to 15 hours per month without blocking rules.</p>
+              </div>
+            </div>
+            <div class="exp-card" style="margin-top:12px">
+              <h3>14-day score rule</h3>
+              <p style="margin:0;font-size:13px;color:var(--u-muted)">Starts at 100 and deducts points only for goal overflow, pickups over 50, late-night minutes (11 PM – 5 AM), and total screen time past 4 hours.</p>
+            </div>
+          </div>
+
+          <div data-exp-panel="apps" hidden>
+            <div class="exp-card">
+              <h3>Top foreground apps</h3>
+              <div class="exp-apps" data-exp-apps></div>
+            </div>
+          </div>
+
+          <div data-exp-panel="settings" hidden>
+            <div class="exp-overview">
+              <div class="exp-card">
+                <h3>Theme mode</h3>
+                <p style="margin:0 0 12px;font-size:13px;color:var(--u-muted)">Switches System, Light, or Dark Material 3 tokens across the live preview.</p>
+                <div class="ui-slider__seg" role="group" aria-label="App theme preview">
+                  <span class="is-on" data-app-theme="light" data-sfx="tick" role="button" tabindex="0">Light</span>
+                  <span data-app-theme="dark" data-sfx="tick" role="button" tabindex="0">Dark</span>
+                </div>
+              </div>
+              <div class="exp-card">
+                <h3>Morning report notification</h3>
+                <p style="margin:0 0 12px;font-size:13px;color:var(--u-muted)">WorkManager delivers yesterday’s score and top tip at 8:00 AM.</p>
+                <button type="button" class="ui-btn ui-btn--sm" data-test-report data-sfx="chime">Test morning report</button>
+              </div>
+            </div>
+            <div class="exp-toast" data-report-toast hidden style="margin-top:12px">
+              Morning Report: Yesterday score 76/100 · 4h 26m total · 47m distracting (Within goal)
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section g2" id="features" aria-labelledby="features-h">
+    <div class="wrap">
+      <div class="group">
+        <div class="section-head">
+          <h2 id="features-h">Unscroll modules on your phone. <span class="muted">Zero network calls.</span></h2>
+        </div>
+        <div class="grid">
+          <article class="card card--open card--row span-6 m-nolift">
+            <h3>Unscroll daily focus score</h3>
+            <p>Tracks budget overflow, pickups past 50, late-night minutes, and total time over four hours.</p>
+            <div class="panel" data-ui-loop data-fx-ground="sand">
+              <div class="stage stage--fade-b">
+                <div class="at-rise fit to-edge" style="--fit-max:390px;--ax:max(24px,50% - 195px);--ay:28px">
+                  <div class="ui ui-panel ui-stat" data-ui="stat" data-from="64" data-to="80" data-suffix="" data-ui-opts='{"fill":true}'>
+                    <div class="ui-stat__head">
+                      <div class="ui-stat__top"><span class="ui-stat__label">Daily score</span><span class="ui-stat__range">Last 14 days</span></div>
+                      <div class="ui-stat__line"><span class="ui-stat__num" data-stat-num>80</span><span class="ui-chip ui-chip--plain ui-stat__delta">Balanced</span></div>
+                    </div>
+                    <div class="ui-stat__chart">
+                      <svg class="ui-stat__svg" viewBox="0 0 400 120" preserveAspectRatio="none" aria-hidden="true">
+                        <path class="ui-stat__grid" d="M0 30.5H400M0 60.5H400M0 90.5H400"/>
+                        <path class="ui-stat__cover" fill-rule="evenodd" d=""/>
+                        <g class="ui-stat__bars"><rect rx="3" x="0" y="45" width="21" height="75"/><rect rx="3" x="29" y="38" width="21" height="82"/><rect rx="3" x="58" y="42" width="21" height="78"/><rect rx="3" x="87" y="34" width="21" height="86"/><rect rx="3" x="116" y="40" width="21" height="80"/><rect rx="3" x="145" y="32" width="21" height="88"/><rect rx="3" x="174" y="36" width="21" height="84"/><rect rx="3" x="204" y="28" width="21" height="92"/><rect rx="3" x="233" y="35" width="21" height="85"/><rect rx="3" x="262" y="25" width="21" height="95"/><rect rx="3" x="291" y="30" width="21" height="90"/><rect rx="3" x="320" y="22" width="21" height="98"/><rect rx="3" x="349" y="26" width="21" height="94"/><rect rx="3" x="378" y="18" width="21" height="102"/></g>
+                      </svg>
+                      <div class="ui-stat__axis" aria-hidden="true"><span>Nov 19</span><span>Nov 26</span><span>Dec 2</span></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <article class="card card--open card--row span-6 m-nolift">
+            <h3>Unscroll daily action checklist</h3>
+            <p>Lists up to three targeted adjustments ordered by minutes reclaimed per week.</p>
+            <div class="panel" data-fx-ground="sand">
+              <div class="stage stage--fade-b">
+                <div class="at-rise fit" style="--fit-max:390px;--ax:max(24px,50% - 195px);--ay:calc(100% - 178px);--ay-sm:calc(100% - 156px)">
+                  <div class="ui ui-panel ui-checks" data-ui="checklist">
+                    <div class="ui-checks__head"><div class="ui-title">Do this today</div><span class="ui-spacer"></span><div class="ui-meta" data-checks-count>2 of 3</div></div>
+                    <div class="ui-checks__bar"><i data-checks-bar style="--k:0.66"></i></div>
+                    <ul class="ui-checks__list">
+                      <li class="ui-check is-done"><span class="ui-check__box"><svg viewBox="0 0 16 16"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">Halve YouTube feed sessions</span></li>
+                      <li class="ui-check is-done"><span class="ui-check__box"><svg viewBox="0 0 16 16"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">Stop social scrolling at 11 PM</span></li>
+                      <li class="ui-check"><span class="ui-check__box"><svg viewBox="0 0 16 16"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">Batch quick message checks</span></li>
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="grid">
+          <article class="card card--open card--row span-6 m-nolift">
+            <h3>Unscroll 8 AM morning digest</h3>
+            <p>WorkManager posts yesterday’s summary and reschedules itself once per morning.</p>
+            <div class="panel" data-fx-ground="sand">
+              <div class="stage stage--fade-b">
+                <div class="at-rise fit" style="--fit-max:400px;--ax:max(24px,50% - 200px);--ay:calc(100% - 172px);--ay-sm:calc(100% - 154px)">
+                  <div class="ui ui-notify" data-ui="notify">
+                    <ul class="ui-notify__list" data-notify-list>
+                      <li class="ui-note"><span class="ui-note__ico"><svg class="ui-icon" viewBox="0 0 16 16"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg></span><span class="ui-note__text"><span class="ui-note__title">Yesterday: score 76/100<time>08:00</time></span><span class="ui-note__body">47m distracting against 2h budget</span></span></li>
+                      <li class="ui-note"><span class="ui-note__ico"><svg class="ui-icon" viewBox="0 0 16 16"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg></span><span class="ui-note__text"><span class="ui-note__title">Archived 2026-12-01.json<time>08:00</time></span><span class="ui-note__body">Schema v2 snapshot saved locally</span></span></li>
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <article class="card card--open card--row span-6 m-nolift">
+            <h3>Unscroll theme and launcher filters</h3>
+            <p>Applies System, Light, or Dark palettes immediately and excludes system launchers.</p>
+            <div class="panel" data-fx-ground="sand">
+              <div class="stage stage--fade-b">
+                <div class="at-right to-edge" style="--ax:32px;--ay:28px">
+                  <div class="ui ui-panel ui-toggles" data-ui="toggles">
+                    <div class="ui-head"><div class="ui-title">App preferences</div><span class="ui-spacer"></span><div class="ui-meta" data-tg-count>3 of 4 on</div></div>
+                    <ul class="ui-toggles__list">
+                      <li class="ui-tg"><span class="ui-tg__text"><span class="ui-tg__label">Follow system dark theme</span><span class="ui-tg__sub">Updates live without restart</span></span><button class="ui-switch is-on" type="button" role="switch" aria-checked="true" aria-label="Follow system dark theme"><i></i></button></li>
+                      <li class="ui-tg"><span class="ui-tg__text"><span class="ui-tg__label">Ignore sessions under 30s</span><span class="ui-tg__sub">Matches Digital Wellbeing</span></span><button class="ui-switch is-on" type="button" role="switch" aria-checked="true" aria-label="Ignore sessions under 30 seconds"><i></i></button></li>
+                      <li class="ui-tg"><span class="ui-tg__text"><span class="ui-tg__label">Morning report at 8 AM</span><span class="ui-tg__sub">One WorkManager job daily</span></span><button class="ui-switch is-on" type="button" role="switch" aria-checked="true" aria-label="Morning report at 8 AM"><i></i></button></li>
+                      <li class="ui-tg"><span class="ui-tg__text"><span class="ui-tg__label">Network telemetry upload</span><span class="ui-tg__sub">Zero internet permission</span></span><button class="ui-switch" type="button" role="switch" aria-checked="false" aria-label="Network telemetry upload"><i></i></button></li>
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section statement" id="statement" data-moment="word-highlight" aria-label="Local retention">
+    <div class="wrap">
+      <p class="t-label">Retention model</p>
+      <p class="mo-wh__text">Android deletes raw app usage events after roughly seven days. Unscroll archives one write-once JSON file per completed day so full-month calendar trends stay on your phone with <strong>zero network permission</strong>.</p>
+    </div>
+  </section>
+
+  <section class="section ground-inverse" id="architecture" aria-labelledby="arch-h">
+    <div class="wrap grid">
+      <div class="span-5">
+        <h2 id="arch-h">Unscroll local JSON storage pipeline</h2>
+        <p class="t-lead">Completed days write once to disk so calendar views skip re-querying UsageStatsManager.</p>
+        <p>Compact counts sit in SharedPreferences for calendar dots, while full per-app and 24-hour arrays persist under filesDir/history as schema v2 JSON.</p>
+        <ul class="rows" style="margin-top:20px;margin-bottom:20px">
+          <li><span class="rows__name">UsageRepository.kt<small>Queries UsageEvents 12h before midnight</small></span><span class="rows__value">Live day</span></li>
+          <li><span class="rows__name">HistoryStore.kt<small>Writes schema v2 JSON per completed day</small></span><span class="rows__value">Archive</span></li>
+        </ul>
+        <p><a class="link" href="#download">Check Unscroll score math</a></p>
+      </div>
+      <div class="frame frame--split span-6 start-7" role="img" aria-label="UsageEvents to UsageRepository and HistoryStore diagram">
+        <div class="dg" data-diagram>
+          <script type="application/json">
+          {
+            "layout": "bowtie",
+            "alt": "Android UsageEvents feeds UsageRepository, which splits into SharedPreferences calendar dots, JSON day archives, and Morning Report notifications.",
+            "ground": "dots",
+            "sources": [
+              { "label": "UsageEvents", "icon": "ui:smartphone", "meta": "queryEvents" },
+              { "label": "Activity classes", "icon": "ui:activity", "meta": "12h pre-midnight" }
+            ],
+            "core": { "label": "UsageRepository", "icon": "ui:database" },
+            "targets": [
+              { "label": "Prefs Index", "icon": "ui:calendar", "meta": "Dots & 14d" },
+              { "label": "Daily JSON", "icon": "ui:file-text", "meta": "Write-once" },
+              { "label": "DailyReport", "icon": "ui:bell", "meta": "WorkManager" }
+            ]
+          }
+          </script>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="download" aria-labelledby="download-h">
+    <div class="wrap grid">
+      <div class="span-5">
+        <h2 id="download-h">Unscroll score calculator and APK install</h2>
+        <p class="t-lead">Built for Android 10 or newer with Jetpack Compose and WorkManager.</p>
+        <ul class="rows" style="margin-top:24px;margin-bottom:24px">
+          <li><span class="rows__name">Step 1<small>Download Unscroll APK from GitHub Releases</small></span><span class="rows__value">v1.0.0</span></li>
+          <li><span class="rows__name">Step 2<small>Allow unknown apps and grant Usage Access</small></span><span class="rows__value">API 29+</span></li>
+          <li><span class="rows__name">Step 3<small>Enable Autostart on Xiaomi or Realme for 8 AM alerts</small></span><span class="rows__value">Optional</span></li>
+          <li><span class="rows__name">Step 4<small>Pick System, Light, or Dark theme in Settings</small></span><span class="rows__value">Material 3</span></li>
+        </ul>
+        <p>
+          <a class="link" href="https://github.com/0xASR-dev/unscroll/releases/latest" data-sfx="chime">Open release v1.0.0</a>
+          &nbsp;&nbsp;&nbsp;
+          <a class="link" href="https://github.com/0xASR-dev/unscroll">Read Kotlin source</a>
+        </p>
+      </div>
+
+      <div class="frame frame--split span-6 start-7" role="img" aria-label="Interactive Unscroll score formula calculator">
+        <div class="ui ui-panel sim-card" data-score-sim>
+          <div class="sim-head">
+            <div>
+              <h3 style="margin:0;font-size:20px;font-weight:500">Unscroll score formula</h3>
+              <span class="t-small" style="color:var(--ink)">2h daily distraction goal · InsightEngine.kt</span>
+            </div>
+            <output class="sim-score" id="sim-score">80 / 100</output>
+          </div>
+          <div class="sim-row">
+            <div class="sim-row__top"><label for="sim-dist">Distracting use (Social + Video + Games)</label><output id="sim-dist-val">2h 10m</output></div>
+            <input id="sim-dist" type="range" min="0" max="360" step="5" value="130" data-sim-input>
+          </div>
+          <div class="sim-row">
+            <div class="sim-row__top"><label for="sim-unlocks">Phone pickups</label><output id="sim-unlocks-val">62</output></div>
+            <input id="sim-unlocks" type="range" min="0" max="150" step="1" value="62" data-sim-input>
+          </div>
+          <div class="sim-row">
+            <div class="sim-row__top"><label for="sim-night">Late-night screen time (11 PM – 5 AM)</label><output id="sim-night-val">20m</output></div>
+            <input id="sim-night" type="range" min="0" max="120" step="5" value="20" data-sim-input>
+          </div>
+          <div class="sim-row">
+            <div class="sim-row__top"><label for="sim-total">Total screen time</label><output id="sim-total-val">4h 45m</output></div>
+            <input id="sim-total" type="range" min="0" max="600" step="15" value="285" data-sim-input>
+          </div>
+          <div class="sim-penalties">
+            <div><span>Goal overflow (&gt;2h ÷ 3)</span><b id="sim-p-goal">−3 pts</b></div>
+            <div><span>Pickups (&gt;50 ÷ 3)</span><b id="sim-p-unlocks">−4 pts</b></div>
+            <div><span>Late night (min ÷ 3)</span><b id="sim-p-night">−6 pts</b></div>
+            <div><span>Total time (&gt;4h ÷ 6)</span><b id="sim-p-total">−7 pts</b></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="faq" aria-labelledby="faq-h">
+    <div class="wrap grid">
+      <div class="span-5">
+        <h2 id="faq-h">Unscroll privacy and accuracy questions</h2>
+        <p class="t-lead">How Unscroll reads Android system logs and handles multi-month storage.</p>
+        <p><a class="link" href="https://github.com/0xASR-dev/unscroll/issues">Open issue tracker</a></p>
+        <div class="ui ui-panel ui-checks faq-manifest" role="img" aria-label="AndroidManifest offline checks">
+          <div class="ui-checks__head"><div class="ui-title">Offline verification</div><span class="ui-spacer"></span><div class="ui-meta">3 of 3</div></div>
+          <div class="ui-checks__bar"><i style="--k:1"></i></div>
+          <ul class="ui-checks__list">
+            <li class="ui-check is-done"><span class="ui-check__box"><svg viewBox="0 0 16 16"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">Zero INTERNET permission in manifest</span></li>
+            <li class="ui-check is-done"><span class="ui-check__box"><svg viewBox="0 0 16 16"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">Local UsageStatsManager queries only</span></li>
+            <li class="ui-check is-done"><span class="ui-check__box"><svg viewBox="0 0 16 16"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">Per-day JSON snapshots in app storage</span></li>
+          </ul>
+        </div>
+      </div>
+      <div class="span-6 start-7 faq">
+        <div class="faq__item">
+          <h3>Why do Unscroll totals differ slightly from Digital Wellbeing?</h3>
+          <p>Unscroll pairs ACTIVITY_RESUMED and ACTIVITY_PAUSED events from UsageStatsManager, merges intra-app switches within five seconds, and skips system launchers and sessions under 30 seconds.</p>
+        </div>
+        <div class="faq__item">
+          <h3>Why do pre-install Unscroll calendar dates show empty?</h3>
+          <p>Android keeps detailed usage events for roughly seven days. Once Unscroll is installed, HistoryStore writes completed days once to local JSON so multi-month history accumulates automatically.</p>
+        </div>
+        <div class="faq__item">
+          <h3>Does Unscroll upload telemetry anywhere?</h3>
+          <p>No. The Android manifest declares zero internet permissions. Usage logs, daily scores, category rules, and JSON snapshots never leave the phone.</p>
+        </div>
+        <div class="faq__item">
+          <h3>Why can Unscroll morning reports pause on Xiaomi or Oppo?</h3>
+          <p>Aggressive OEM battery managers stop WorkManager background tasks unless Autostart is turned on and battery optimization is set to No restrictions.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer closing footer--statement" id="contact" aria-labelledby="close-h">
+  <div class="wrap">
+    <div class="closing__cta close--word">
+      <div class="section-head--split">
+        <div>
+          <h2 id="close-h">Install Unscroll APK on Android</h2>
+          <p class="t-lead">Free APK built via GitHub Actions. Android 10 or newer.</p>
+        </div>
+        <a class="btn btn--primary" href="https://github.com/0xASR-dev/unscroll/releases/latest" data-sfx="chime">Download APK<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+      </div>
+      <p class="close__word" aria-hidden="true">Unscroll</p>
+    </div>
+    <div class="closing__links">
+      <div class="grid">
+        <div class="span-4 stack-4">
+          <a class="nav__logo" href="#top">Unscroll</a>
+          <p class="footer__lede">On-device screen-time scoring for Android.</p>
+        </div>
+        <div class="span-2 start-7 footer__col">
+          <h3>App</h3>
+          <ul>
+            <li><a href="#product">Screens</a></li>
+            <li><a href="#features">Modules</a></li>
+            <li><a href="#download">Calculator</a></li>
+          </ul>
+        </div>
+        <div class="span-2 footer__col">
+          <h3>Architecture</h3>
+          <ul>
+            <li><a href="#statement">Retention</a></li>
+            <li><a href="#architecture">JSON Storage</a></li>
+            <li><a href="#faq">Questions</a></li>
+          </ul>
+        </div>
+        <div class="span-2 footer__col">
+          <h3>GitHub</h3>
+          <ul>
+            <li><a href="https://github.com/0xASR-dev/unscroll/releases/latest">APK Releases</a></li>
+            <li><a href="https://github.com/0xASR-dev/unscroll">Source Code</a></li>
+            <li><a href="https://github.com/0xASR-dev/unscroll/actions">CI Builds</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer__legal">
+        <span>&copy; 2026 Unscroll · minSdk 29 · targetSdk 35</span>
+        <div class="socials"></div>
+      </div>
+    </div>
+  </div>
+</footer>
+
+<script type="module" src="assets/system.js"></script>
+<script type="module" src="assets/motion/motion.js"></script>
+<script type="module" src="assets/layout/layout.js"></script>
+<script type="module" src="assets/diagrams/mount.js"></script>
+<script defer src="assets/sound.js"></script>
+<script defer src="assets/unscroll-app.js"></script>
+</body>
+</html>
