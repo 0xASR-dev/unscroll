@@ -12,17 +12,16 @@
 [**Download Latest APK**](https://github.com/0xASR-dev/unscroll/releases/latest) · [**How Score Works**](#how-the-numbers-work) · [**Install Guide**](#download--install) · [**Architecture**](#project-layout)
 
 <br />
-
-<img src="docs/unscroll-hero.png" alt="Unscroll Screen-Time Dashboard Hero" width="100%" />
+<!-- 
+<img src="docs/unscroll-hero.png" alt="Unscroll Screen-Time Dashboard Hero" width="100%" /> -->
 
 </div>
 
----
 
 ## Product Showcase
 
-> **Launch Video:** Once uploaded via GitHub's README attachment editor, paste the `https://github.com/user-attachments/assets/...` link below so GitHub renders the inline player directly on this page.
-<!-- Replace this comment with: <video src="https://github.com/user-attachments/assets/YOUR_ASSET_ID" controls muted width="100%"></video> -->
+
+<video src="https://github.com/user-attachments/assets/bb5edf6a-0f5e-46c6-bcb4-4034b8cd4962" controls muted width="100%"></video>
 
 ---
 
