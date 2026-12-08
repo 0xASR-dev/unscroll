@@ -21,7 +21,7 @@
 ## Product Showcase
 
 
-<video src="https://github.com/user-attachments/assets/bb5edf6a-0f5e-46c6-bcb4-4034b8cd4962" controls muted width="100%"></video>
+<video src="https://github.com/user-attachments/assets/514a02e1-5aeb-402b-8035-62814892d9d0" controls muted width="100%"></video>
 
 ---
 
