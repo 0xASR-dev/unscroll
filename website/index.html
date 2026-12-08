@@ -173,8 +173,8 @@
   /* FAQ manifest proof card & crisp uncrossed checklist labels */
   .faq-manifest { margin-top: 24px; max-width: 100%; }
   .ui-panel.ui-checks .ui-check.is-done .ui-check__label { text-decoration: none; color: var(--u-text); opacity: 1; }
-  .showcase-frame { margin-top: 28px; width: 100%; aspect-ratio: 16 / 9; max-height: clamp(260px, calc(var(--ly-fit, 700px) - 180px), 620px); border-radius: var(--r-lg, 16px); overflow: hidden; background: #111619; border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent); }
-  .showcase-video { display: block; width: 100%; height: 100%; object-fit: contain; background: #111619; }
+  .showcase-frame { margin: 28px auto 0; width: min(100%, calc(clamp(260px, calc(var(--ly-fit, 700px) - 180px), 620px) * 16 / 9)); aspect-ratio: 16 / 9; border-radius: var(--r-lg, 16px); overflow: hidden; background: #ffffff; border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent); }
+  .showcase-video { display: block; width: 100%; height: 100%; object-fit: cover; background: #ffffff; }
 
   @media (min-width: 640px) and (max-width: 1279px) {
     /* Ensure sections stay full viewport height at tablet widths */
